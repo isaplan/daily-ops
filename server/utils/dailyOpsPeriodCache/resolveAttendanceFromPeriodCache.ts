@@ -1,9 +1,10 @@
 /**
  * @registry-id: dailyOpsPeriodCacheResolveAttendance
  * @created: 2026-08-09T01:00:00.000Z
- * @last-modified: 2026-08-09T01:00:00.000Z
+ * @last-modified: 2026-09-14T17:01:00.000Z
  * @description: Attendance KPIs from period-cache staff.workers (no live Eitje on GET)
- * @last-fix: [2026-08-09] PERIOD_CACHE_ADR L2 — sick/leave/planned from day-node workers
+ * @last-fix: [2026-09-14] Prefer sealed userName over memberId in staff rows
+ *   Prior: [2026-08-09] PERIOD_CACHE_ADR L2 — sick/leave/planned from day-node workers
  * @adr-ref: PERIOD_CACHE_ADR L2
  * @data-source: period-cache
  *
@@ -101,16 +102,16 @@ export async function resolveAttendanceFromPeriodCache (
         if (!w.memberId || w.hours <= 0) continue
         const row: DailyOpsAttendanceStaffRowDto = {
           userId: w.memberId,
-          userName: w.memberId,
+          userName: String(w.userName ?? '').trim() || w.memberId,
           teamName: w.team || '—',
           hours: round2(w.hours),
-          loaded: round2(w.wage),
+          loaded: round2(w.loadedCost ?? w.wage),
         }
         const target = w.sick ? sick : w.leave ? leave : planned
         const venue = ensureVenue(target, locationId)
         venue.workers.add(w.memberId)
         venue.hours += w.hours
-        venue.loaded += w.wage
+        venue.loaded += w.loadedCost ?? w.wage
         venue.rows.push(row)
       }
     }

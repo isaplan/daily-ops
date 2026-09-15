@@ -1,10 +1,10 @@
 /**
  * @registry-id: dailyOpsVenueStripGet
  * @created: 2026-05-16T23:30:00.000Z
- * @last-modified: 2026-08-16T15:55:00.000Z
+ * @last-modified: 2026-09-14T17:11:04.000Z
  * @description: GET /api/daily-ops/metrics/venue-strip — Today live strip; sealed = strip-only period-cache
- * @last-fix: [2026-08-16] Sealed periods: strip-only assemble (no full dashboard bundle)
- *   Prior: [2026-08-16] Today = strip-only build (no full dashboard bundle)
+ * @last-fix: [2026-09-14] Sealed strip drawers hydrate from labor snapshots (day + week/month)
+ *   Prior: [2026-09-14] Sealed single-day drawers hydrate from labor snapshot + shift times
  * @adr-ref: ADR-004, ADR-010, ADR-013, PERIOD_CACHE_ADR L2
  * @data-source: snapshot-today-live | period-cache
  * @read-cache-json: daily_ops_period_cache · level=day (sealed only)

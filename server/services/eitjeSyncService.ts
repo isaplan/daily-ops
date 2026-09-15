@@ -1,9 +1,9 @@
 /**
  * @registry-id: eitjeSyncService
  * @created: 2026-04-05T12:00:00.000Z
- * @last-modified: 2026-07-13T10:12:00.000Z
- * @last-fix: [2026-07-13] Tolerate check_ins HTTP 404 on daily-data (optional Eitje endpoint)
- *   Prior: [2026-07-09] Always materialize snapshots — remove ok/hasWork gate; historical gap backfill
+ * @last-modified: 2026-09-14T18:11:23.000Z
+ * @last-fix: [2026-09-14] Historical: tolerate empty-window HTTP 404 on planning/leave/events (don't fail job)
+ *   Prior: [2026-07-13] Tolerate check_ins HTTP 404 on daily-data (optional Eitje endpoint)
  *   Prior: [2026-06-09] Daily sync includes check_ins (yesterday + today window)
  *   Prior: [2026-05-25] Daily/historical sync now fetches planning_shifts, leave_requests, and events; planning_shifts rebuilds planned-hours aggregation.
  *   Prior: [2026-05-19] Per-day shift counts in sync messages; Amsterdam calendar windows for all job types.
@@ -935,7 +935,23 @@ export async function executeEitjeJob (db: Db, jobType: string): Promise<EitjeSy
   // Historical backfill: window ends yesterday only; today is handled by daily-data
   const { start, end } = dateRangeDaysEndingYesterday(histDays)
 
-  const rawEndpoints = await syncRawDateEndpoints(db, creds, DAILY_RAW_DATE_ENDPOINTS, start, end)
+  // TR is required; planning/leave/events may 404 on empty chunks (same as daily future endpoints).
+  const timeRegistrationResult = await syncRawDateEndpoint(
+    db,
+    creds,
+    'time_registration_shifts',
+    start,
+    end,
+  )
+  const optionalEndpoints = await syncRawDateEndpoints(
+    db,
+    creds,
+    ['planning_shifts', 'leave_requests', 'events'] as const,
+    start,
+    end,
+    { tolerateEmptyWindow404: true },
+  )
+  const rawEndpoints = [timeRegistrationResult, ...optionalEndpoints]
   const tr = findRawEndpointResult(rawEndpoints, 'time_registration_shifts')
   const planning = findRawEndpointResult(rawEndpoints, 'planning_shifts')
   const leave = findRawEndpointResult(rawEndpoints, 'leave_requests')
@@ -987,11 +1003,11 @@ export async function executeEitjeJob (db: Db, jobType: string): Promise<EitjeSy
   }
 
   const ok =
-    !rawEndpoints.some((result) => result.error) &&
+    !tr.error &&
     !agg.error &&
     !Boolean(agg.planning?.error) &&
-    !Boolean(agg.leave?.error) &&
-    !Boolean(agg.events?.error)
+    !Boolean(agg.leave?.error)
+  // events remain best-effort (empty-window 404 / optional calendar feed)
 
   let snapshots: EitjeSyncJobResult['snapshots']
   try {

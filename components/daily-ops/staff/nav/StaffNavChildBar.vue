@@ -59,6 +59,11 @@ const items = computed(() => {
     },
     { key: 'plusmin' as const, label: '± Hours', to: { path: `${STAFF_BASE}/plusmin`, query: sub } },
     { key: 'leave' as const, label: 'Leave', to: { path: `${STAFF_BASE}/leave`, query: sub } },
+    {
+      key: 'seconded' as const,
+      label: 'Seconded',
+      to: { path: `${STAFF_BASE}/seconded`, query: sub },
+    },
   ]
 })
 
@@ -67,6 +72,7 @@ const activeKey = computed(() => {
   if (route.path.includes('/staff/productivity')) return 'productivity'
   if (route.path.includes('/staff/plusmin')) return 'plusmin'
   if (route.path.includes('/staff/leave')) return 'leave'
+  if (route.path.includes('/staff/seconded')) return 'seconded'
   return 'overview'
 })
 </script>

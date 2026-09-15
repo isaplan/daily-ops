@@ -1,10 +1,10 @@
 /**
  * @registry-id: dailyOpsAssembleDashboardBundleFromPeriodCache
  * @created: 2026-08-09T17:30:00.000Z
- * @last-modified: 2026-08-20T11:50:00.000Z
+ * @last-modified: 2026-09-14T17:20:38.000Z
  * @description: Project DailyOpsDashboardBundleDto from period-cache day nodes (GET)
- * @last-fix: [2026-08-20] Fill periodBreakdown staffCount/staffByTeam + labor byTeamDay
- *   Prior: [2026-08-16] Fill periodBreakdown.byVenue (Locations graph was empty)
+ * @last-fix: [2026-09-14] Hydrate strip workers from labor snapshots for week/month ranges too
+ *   Prior: [2026-09-14] Sealed single-day strip: hydrate workers from labor snapshot + shift times
  * @adr-ref: PERIOD_CACHE_ADR L2, L3, ADR-004, ADR-013, ADR-014, ADR-022
  * @data-source: period-cache
  * @read-cache-json: daily_ops_period_cache · level=day
@@ -28,6 +28,7 @@ import type {
   VenueStripCardDto,
   VenueStripLaborRowDto,
   VenueStripResponseDto,
+  VenueStripWorkerLineDto,
 } from '~/types/daily-ops-dashboard'
 import type { DailyOpsPeriodNode } from '~/types/daily-ops-period-cache'
 import type {
@@ -38,6 +39,7 @@ import type {
   DailyOpsTableOccupancyVenueDto,
 } from '~/types/daily-ops-venue-tables'
 import { bucketTeamFromName } from '../dailyOpsTeamBucket'
+import { dedupeWorkerLines, expandWorkerLineForTeam, workersFromSnapshot } from '../dailyOpsVenueStripWorkers'
 import type { DailyOpsMetricsContext } from '../dailyOpsMetrics/context'
 import { enumerateUtcDatesInclusive } from '../dailyOpsMetrics/context'
 import { VAT_DISCLAIMER } from '../dailyOpsMetrics/dtoBuilders'
@@ -47,7 +49,9 @@ import { buildProfitByIntervalFromSnapshotHourly } from '../dailyOpsSnapshot/bui
 import { snapshotLocDayKey } from '../dailyOpsSnapshot/dashboardBundle/shared'
 import { hourLabel } from '../dailyOpsSnapshot/drilldown/drilldownShared'
 import { VENUE_STRIP_LOCATIONS } from '../venueStrip/constants'
-import { productivityPerHour } from '../venueStrip/labor'
+import { productivityPerHour, resolveVenueStripLabor } from '../venueStrip/labor'
+import { loadVenueStripSnapshotBatch, loadVenueStripSnapshotBatchesForRange } from '../venueStrip/snapshotBatch'
+import { fetchWorkerShiftTimeMaps } from '../venueStrip/workerShiftTimes'
 import {
   DAILY_OPS_VENUE_TABLES_COLLECTION,
   ensureVenueTablesIndex,
@@ -195,6 +199,57 @@ function laborBucketsFromNodes (
   return buckets
 }
 
+function isOperationalTeamName (teamName: string): boolean {
+  const n = (teamName ?? '').trim().toLowerCase()
+  return n === 'keuken' || n === 'bediening' || n === 'afwas'
+}
+
+/** Map sealed staff.workers → strip drawer lines (Phase 7 left this empty). */
+function workersFromPeriodNodes (nodes: DailyOpsPeriodNode[]): VenueStripWorkerLineDto[] {
+  type Acc = { memberId: string; userName: string; team: string; hours: number; loaded: number }
+  const acc = new Map<string, Acc>()
+
+  for (const n of nodes) {
+    for (const w of n.staff.workers ?? []) {
+      if (!(w.hours > 0)) continue
+      const memberId = String(w.memberId ?? '')
+      const team = String(w.team ?? '')
+      const userName = String(w.userName ?? '').trim()
+      const key = `${memberId}|${team.trim().toLowerCase()}`
+      const loaded = Number(w.loadedCost ?? w.wage ?? 0)
+      const prev = acc.get(key)
+      if (prev) {
+        prev.hours = round2(prev.hours + w.hours)
+        prev.loaded = round2(prev.loaded + loaded)
+        if (prev.userName === '—' && userName) prev.userName = userName
+      } else {
+        acc.set(key, {
+          memberId,
+          userName: userName || '—',
+          team,
+          hours: round2(w.hours),
+          loaded: round2(loaded),
+        })
+      }
+    }
+  }
+
+  const lines: VenueStripWorkerLineDto[] = []
+  for (const row of acc.values()) {
+    lines.push(
+      ...expandWorkerLineForTeam(
+        row.memberId,
+        row.userName,
+        row.team,
+        row.hours,
+        row.loaded,
+        isOperationalTeamName(row.team),
+      ),
+    )
+  }
+  return dedupeWorkerLines(lines)
+}
+
 function buildVenueStripFromNodes (
   ctx: DailyOpsMetricsContext,
   nodes: DailyOpsPeriodNode[],
@@ -219,7 +274,7 @@ function buildVenueStripFromNodes (
         beverageIncVat: bevInc,
       },
       labor,
-      workers: [],
+      workers: workersFromPeriodNodes(locNodes),
       active: { workers: 0, rows: [] },
       productivity: {
         totalPerHour: productivityPerHour(sums.revenue, labor.gewerkt.hours),
@@ -949,6 +1004,8 @@ async function loadVenueDayNodesForStrip (
 /**
  * Sealed venue-strip only — no summary/revenue/labor/occupancy assemble.
  * Used by GET /venue-strip so bundle can load once separately.
+ * KPI totals from period-cache; staff drawer lines from labor snapshots
+ * (names never lived in period-cache JSON — week/month nodes have staff=[]).
  */
 export async function assembleVenueStripFromPeriodCache (
   db: Db,
@@ -959,7 +1016,72 @@ export async function assembleVenueStripFromPeriodCache (
     return { ...emptyVenueStrip(ctx), cacheVersion: null }
   }
   const strip = buildVenueStripFromNodes(ctx, nodes)
+  await hydrateStripWorkersFromLaborSnapshots(db, ctx.startDate, ctx.endDate, strip)
   return { ...strip, cacheVersion: periodCacheVersionFromNodes(nodes) }
+}
+
+function aggregateWorkerLines (lines: VenueStripWorkerLineDto[]): VenueStripWorkerLineDto[] {
+  const map = new Map<string, VenueStripWorkerLineDto>()
+  for (const w of lines) {
+    const key = `${w.userId}|${w.userName.trim().toLowerCase()}|${w.teamName.trim().toLowerCase()}|${w.bucket}`
+    const prev = map.get(key)
+    if (!prev) {
+      map.set(key, {
+        ...w,
+        startLabel: undefined,
+        endLabel: undefined,
+      })
+      continue
+    }
+    prev.hours = round2(prev.hours + w.hours)
+    prev.wages = round2(prev.wages + w.wages)
+  }
+  return [...map.values()].sort(
+    (a, b) => b.wages - a.wages || b.hours - a.hours || a.userName.localeCompare(b.userName),
+  )
+}
+
+/**
+ * Names from sealed labor snapshots (period-cache staff has hours only / week rollups empty).
+ * Single day: also attach Eitje start/end clocks.
+ */
+async function hydrateStripWorkersFromLaborSnapshots (
+  db: Db,
+  startDate: string,
+  endDate: string,
+  strip: VenueStripResponseDto,
+): Promise<void> {
+  if (startDate === endDate) {
+    const locationIds = VENUE_STRIP_LOCATIONS.map((v) => v.locationId)
+    const [batch, shiftTimeMaps] = await Promise.all([
+      loadVenueStripSnapshotBatch(db, startDate),
+      fetchWorkerShiftTimeMaps(db, startDate, locationIds),
+    ])
+    await Promise.all(
+      strip.venues.map(async (venue) => {
+        const snapLabor = batch.laborByLoc.get(venue.locationId) ?? null
+        const { workers } = await resolveVenueStripLabor(
+          db,
+          snapLabor,
+          startDate,
+          venue.locationId,
+          shiftTimeMaps,
+          [],
+        )
+        venue.workers = workers
+      }),
+    )
+    return
+  }
+
+  const batchesByDate = await loadVenueStripSnapshotBatchesForRange(db, startDate, endDate)
+  for (const venue of strip.venues) {
+    const lines: VenueStripWorkerLineDto[] = []
+    for (const batch of batchesByDate.values()) {
+      lines.push(...workersFromSnapshot(batch.laborByLoc.get(venue.locationId) ?? null))
+    }
+    venue.workers = aggregateWorkerLines(lines)
+  }
 }
 
 /** Project dashboard bundle from period-cache day nodes. Miss → empty + dataGap shape. */
@@ -1004,11 +1126,14 @@ export async function assembleDashboardBundleFromPeriodCache (
   const totalByLoc = await loadTotalTablesByLocation(db)
 
   const occNodes = stripNodes.length ? stripNodes : nodes
+  const venueStrip = buildVenueStripFromNodes(ctx, occNodes)
+  await hydrateStripWorkersFromLaborSnapshots(db, ctx.startDate, ctx.endDate, venueStrip)
+
   return {
     summary: await buildSummary(db, ctx, nodes, expectedDays),
     revenue: await buildRevenueBreakdown(db, ctx, nodes),
     labor: buildLaborMetrics(ctx, nodes),
-    venueStrip: buildVenueStripFromNodes(ctx, occNodes),
+    venueStrip,
     periodBreakdown: buildPeriodBreakdown(ctx, occNodes),
     tableOccupancy: buildTableOccupancyFromNodes(ctx, occNodes, totalByLoc),
     cacheVersion: periodCacheVersionFromNodes(nodes),

@@ -1,9 +1,10 @@
 /**
  * @registry-id: inboxProcessService
  * @created: 2026-04-18T00:00:00.000Z
- * @last-modified: 2026-05-11T03:00:00.000Z
+ * @last-modified: 2026-09-15T11:13:03.000Z
  * @description: Parse Gmail/manual attachments, map to collections (from next-js-old process routes)
- * @last-fix: [2026-05-11] Pass sourceAttachmentFileName for Eitje weekly vs daily hours tagging on upsert
+ * @last-fix: [2026-09-15] Process all also force-retries completed emails with empty basis mapping
+ *   Prior: [2026-05-11] Pass sourceAttachmentFileName for Eitje weekly vs daily hours tagging on upsert
  *
  * @exports-to:
  * ✓ server/api/inbox/process/[emailId].post.ts
@@ -435,43 +436,56 @@ export async function processAllUnprocessed(maxEmails: number): Promise<{
 }> {
   const { INBOX_COLLECTIONS } = await import('../utils/inbox/constants')
   const db = await getDb()
-  const emails = await db
+  const limit = Math.max(1, Math.min(maxEmails, 200))
+
+  const pendingEmails = await db
     .collection(INBOX_COLLECTIONS.inboxEmail)
     .find({
       $or: [{ status: { $ne: 'completed' } }, { status: { $exists: false } }],
     })
     .sort({ receivedAt: -1 })
-    .limit(maxEmails)
+    .limit(limit)
     .toArray()
+
+  const pendingIds = new Set(pendingEmails.map((e) => String(e._id)))
+  const stuckIds = await findCompletedEmailsWithEmptyBasisMapping(db, limit, pendingIds)
+
+  const queue: Array<{ emailId: string; forceRetry: boolean }> = [
+    ...pendingEmails.map((e) => ({ emailId: String(e._id), forceRetry: false })),
+    ...stuckIds.map((emailId) => ({ emailId, forceRetry: true })),
+  ].slice(0, limit)
 
   let totalProcessed = 0
   let totalFailed = 0
+  let stuckRetried = 0
   const results: Array<{ emailId: string; success: boolean; attachmentsProcessed: number; error?: string }> = []
 
-  for (const email of emails) {
-    const emailIdStr = String(email._id)
+  for (const item of queue) {
     try {
-      const result = await processEmailAttachments(emailIdStr)
-      if (result.attachmentsProcessed > 0) {
+      const result = item.forceRetry
+        ? await retryProcessEmailAttachments(item.emailId)
+        : await processEmailAttachments(item.emailId)
+      if (item.forceRetry) stuckRetried++
+      if (result.attachmentsProcessed > 0 || (item.forceRetry && result.success)) {
         totalProcessed++
         results.push({
-          emailId: emailIdStr,
+          emailId: item.emailId,
           success: result.success,
           attachmentsProcessed: result.attachmentsProcessed,
         })
       } else {
         totalFailed++
         results.push({
-          emailId: emailIdStr,
+          emailId: item.emailId,
           success: false,
           attachmentsProcessed: 0,
-          error: 'No attachments processed',
+          error: result.error ?? 'No attachments processed',
         })
       }
     } catch (error) {
       totalFailed++
       results.push({
-        emailId: emailIdStr,
+        emailId: item.emailId,
         success: false,
         attachmentsProcessed: 0,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -479,15 +493,17 @@ export async function processAllUnprocessed(maxEmails: number): Promise<{
     }
   }
 
-  const total = emails.length
+  const total = queue.length
   let message: string
   if (total === 0) {
     message =
       'No emails to process. Sync inbox first to fetch emails, or all emails are already completed.'
-  } else if (totalProcessed === 0 && totalFailed === 0) {
-    message = 'No unprocessed attachments found. All checked emails are already up to date.'
   } else if (totalProcessed === 0 && totalFailed > 0) {
     message = `No attachments could be processed. ${totalFailed} email(s) had errors.`
+  } else if (stuckRetried > 0 && totalFailed > 0) {
+    message = `${totalProcessed} email(s) processed (${stuckRetried} basis re-try), ${totalFailed} failed.`
+  } else if (stuckRetried > 0) {
+    message = `Processed ${totalProcessed} email(s) successfully (${stuckRetried} completed basis re-try).`
   } else if (totalFailed > 0) {
     message = `${totalProcessed} email(s) processed, ${totalFailed} failed.`
   } else {
@@ -501,4 +517,41 @@ export async function processAllUnprocessed(maxEmails: number): Promise<{
     message,
     results,
   }
+}
+
+/**
+ * Completed emails whose basis_report parse wrote 0 inbox rows (e.g. late Gmail arrival used wall-clock cron hour).
+ * Process all must re-try these — status=completed alone is not "done".
+ */
+async function findCompletedEmailsWithEmptyBasisMapping (
+  db: Awaited<ReturnType<typeof getDb>>,
+  limit: number,
+  excludeIds: Set<string>,
+): Promise<string[]> {
+  const { INBOX_COLLECTIONS } = await import('../utils/inbox/constants')
+  const stuckParsed = await db
+    .collection(INBOX_COLLECTIONS.parsedData)
+    .find({
+      documentType: 'basis_report',
+      $or: [
+        { 'mapping.createdRecords': 0 },
+        { 'mapping.matchedRecords': 0 },
+        { 'mapping.createdRecords': { $exists: false } },
+      ],
+    })
+    .sort({ updated_at: -1, extractedAt: -1 })
+    .limit(limit * 3)
+    .project({ emailId: 1 })
+    .toArray()
+
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const row of stuckParsed) {
+    const emailId = row.emailId != null ? String(row.emailId) : ''
+    if (!emailId || excludeIds.has(emailId) || seen.has(emailId)) continue
+    seen.add(emailId)
+    out.push(emailId)
+    if (out.length >= limit) break
+  }
+  return out
 }

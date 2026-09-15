@@ -1,10 +1,10 @@
 /**
  * @registry-id: basisReportMapper
  * @created: 2026-04-01T00:00:00.000Z
- * @last-modified: 2026-05-27T15:00:00.000Z
+ * @last-modified: 2026-09-15T10:46:41.000Z
  * @description: Parse Trivec Basis inbox XLSX → inbox-bork-basis-report rows.
- * @last-fix: [2026-05-27] Gmail disconnect → Bork headline; morning inbox only when ex_vat>0; date field load.
- *   Prior: [2026-05-25] PERMANENT FIX: Email "Yesterday" is SSOT for business_date assignment; overrides generic calendarToBusinessDay
+ * @last-fix: [2026-09-15] Prefer batch hour from filename (0800) when subject lacks Sales HH:MM — late Gmail arrivals
+ *   Prior: [2026-05-27] Gmail disconnect → Bork headline; morning inbox only when ex_vat>0; date field load.
  * @adr-ref: ADR-004 (Daily Ops GET = snapshot only)
  *
  * ## Basis inbox pick rule (SSOT — all revenue headline reads)
@@ -252,6 +252,8 @@ export async function mapBasisReportXLSX(
   
   /** Prefer Bork batch hour from subject (`Daily Report Sales 23:00 …`) — matches ops labels; Gmail arrival can be ~1h earlier. */
   const batchHourFromSubject = extractBatchHourFromSubject(subject)
+  /** Filename often embeds morning batch (`… Yesterday 0800-1--1.xlsx`) when subject omits HH:MM. */
+  const batchHourFromFile = extractBatchHourFromFilename(fileName)
   const receivedRaw = emailData?.receivedAt
   const receivedDate =
     receivedRaw instanceof Date
@@ -261,7 +263,7 @@ export async function mapBasisReportXLSX(
         : undefined
   const amsterdamWallHour =
     receivedDate && !Number.isNaN(receivedDate.getTime()) ? getAmsterdamWallHour(receivedDate) : undefined
-  const cronHour = batchHourFromSubject ?? amsterdamWallHour
+  const cronHour = batchHourFromSubject ?? batchHourFromFile ?? amsterdamWallHour
   
   // SSOT: Email subject "Yesterday" is authoritative signal for "previous day" business_date
   // regardless of cron_hour. This overrides generic calendarToBusinessDay logic.
@@ -662,6 +664,26 @@ function extractBatchHourFromSubject(subject?: string): number | undefined {
       const h = parseInt(m[1], 10)
       if (Number.isFinite(h) && h >= 0 && h <= 23) return h
     }
+  }
+  return undefined
+}
+
+/**
+ * Trivec attachment names embed the batch clock, e.g. `Basis Rapport Barbea Yesterday 0800-1--1.xlsx`.
+ * Used when the Gmail subject has no `Sales HH:MM` (late deliveries would otherwise inherit wall-clock hour 10–12 and be dropped).
+ */
+function extractBatchHourFromFilename(fileName?: string): number | undefined {
+  if (!fileName) return undefined
+  const patterns = [
+    /\bYesterday\s+(\d{1,2})(\d{2})\b/i,
+    /\b(0?[7-8]|1[2-8]|23)00(?:\s*[-_]|\s*\.|$)/i,
+    /\b(\d{1,2}):(\d{2})\b/,
+  ]
+  for (const re of patterns) {
+    const m = fileName.match(re)
+    if (!m) continue
+    const h = parseInt(m[1], 10)
+    if (Number.isFinite(h) && h >= 0 && h <= 23) return h
   }
   return undefined
 }

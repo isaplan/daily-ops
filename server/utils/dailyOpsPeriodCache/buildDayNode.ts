@@ -1,10 +1,10 @@
 /**
  * @registry-id: dailyOpsPeriodCacheBuildDayNode
  * @created: 2026-08-08T21:20:00.000Z
- * @last-modified: 2026-08-09T17:30:00.000Z
+ * @last-modified: 2026-09-14T17:01:00.000Z
  * @description: Build one day-level DailyOpsPeriodNode from sealed snapshot sections
- * @last-fix: [2026-08-09] Seal tablesByHour for Phase 7 occupancy projection
- *   Prior: [2026-08-09] Seal byWorker/byTable from snapshot workers/tables sections
+ * @last-fix: [2026-09-14] Seal staff userName + loadedCost for venue-strip KPI drawers
+ *   Prior: [2026-08-09] Seal tablesByHour for Phase 7 occupancy projection
  * @adr-ref: PERIOD_CACHE_ADR L2, L3
  * @data-source: snapshot-sections
  * @write-cache-json: daily_ops_period_cache · level=day
@@ -103,8 +103,10 @@ function staffFromSnapshot (
       const teamLower = team.toLowerCase()
       return {
         memberId: String(w.userId ?? ''),
+        userName: String(w.userName ?? '').trim() || undefined,
         hours: round2(Number(w.hours ?? 0)),
         wage: round2(Number(w.wage_cost ?? 0)),
+        loadedCost: round2(Number(w.loaded_cost ?? 0)),
         team,
         sick: /ziek/.test(teamLower) || undefined,
         leave: /verlof|vakantie/.test(teamLower) || undefined,
@@ -463,6 +465,8 @@ export function aggregateVenueDayNodes (
       if (prev) {
         prev.hours = round2(prev.hours + w.hours)
         prev.wage = round2(prev.wage + w.wage)
+        prev.loadedCost = round2((prev.loadedCost ?? 0) + (w.loadedCost ?? 0))
+        if (!prev.userName && w.userName) prev.userName = w.userName
       } else {
         staffWorkerMap.set(key, { ...w })
       }

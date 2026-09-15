@@ -1,3 +1,14 @@
+/**
+ * @registry-id: inboxProcessAllPostAPI
+ * @created: 2026-04-18T00:00:00.000Z
+ * @last-modified: 2026-09-15T11:13:03.000Z
+ * @description: POST /api/inbox/process-all — pending emails + completed empty basis re-try
+ * @last-fix: [2026-09-15] Delegates to processAllUnprocessed (includes stuck basis remaps)
+ *
+ * @exports-to:
+ * ✓ composables/useInboxApi.ts
+ */
+
 import { ensureInboxCollections, ensureInboxIndexes } from '../../utils/inbox/collections'
 import { processAllUnprocessed } from '../../services/inboxProcessService'
 

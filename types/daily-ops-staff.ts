@@ -1,15 +1,17 @@
 /**
  * @registry-id: dailyOpsStaffTypes
  * @created: 2026-06-10T12:00:00.000Z
- * @last-modified: 2026-08-13T14:37:54.000Z
+ * @last-modified: 2026-09-03T17:18:00.000Z
  * @description: Types for Daily Ops Staff hub + weekly hours KPI
- * @last-fix: [2026-08-13] Year Gantt leave calendar span types
+ * @last-fix: [2026-09-03] Seconded FT multi-venue month DTOs
+ *   Prior: [2026-08-13] Year Gantt leave calendar span types
  *
  * @exports-to:
  * ✓ server/utils/memberWeeklyHours.ts
  * ✓ composables/useStaffWeeklyHours.ts
  * ✓ composables/useDailyOpsStaffMetrics.ts
  * ✓ server/utils/dailyOpsStaff/buildLeaveCalendar.ts
+ * ✓ server/utils/dailyOpsStaff/buildSecondedStaff.ts
  * ✓ components/daily-ops/staff/*
  */
 
@@ -258,4 +260,49 @@ export type DailyOpsStaffLeaveCalendarDto = {
   months: DailyOpsStaffLeaveCalendarMonthDto[]
   /** Flat day index for detail drill-down (optional consumers). */
   days: DailyOpsStaffLeaveCalendarDayDto[]
+}
+
+/** FT contract workers who worked ≥2 venues in a calendar month (Gedetacheerd). */
+export type DailyOpsStaffSecondedTeamDto = {
+  teamName: string
+  hours: number
+}
+
+export type DailyOpsStaffSecondedLocationDto = {
+  locationId: string
+  locationName: string
+  hours: number
+  teams: DailyOpsStaffSecondedTeamDto[]
+}
+
+export type DailyOpsStaffSecondedPersonDto = {
+  userId: string
+  userName: string
+  contractType: string
+  locationCount: number
+  totalHours: number
+  locations: DailyOpsStaffSecondedLocationDto[]
+}
+
+export type DailyOpsStaffSecondedDto = {
+  month: string
+  range: { startDate: string; endDate: string }
+  staffCount: number
+  staff: DailyOpsStaffSecondedPersonDto[]
+}
+
+export type DailyOpsStaffSecondedDayDto = {
+  date: string
+  hours: number
+}
+
+export type DailyOpsStaffSecondedTeamDaysDto = {
+  month: string
+  userId: string
+  userName: string
+  locationId: string
+  locationName: string
+  teamName: string
+  totalHours: number
+  days: DailyOpsStaffSecondedDayDto[]
 }

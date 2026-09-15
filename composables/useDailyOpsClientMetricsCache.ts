@@ -1,9 +1,10 @@
 /**
  * @registry-id: useDailyOpsClientMetricsCache
  * @created: 2026-08-16T15:55:00.000Z
- * @last-modified: 2026-08-16T15:55:00.000Z
+ * @last-modified: 2026-09-14T17:28:00.000Z
  * @description: Client hold of strip/bundle JSON — freshness by Today / week / older-than-month
- * @last-fix: [2026-08-16] Session client cache + version revalidate (Finance seal aware)
+ * @last-fix: [2026-09-14] Bump store to v4 — invalidate strip caches missing worker names
+ *   Prior: [2026-08-16] Session client cache + version revalidate (Finance seal aware)
  * @adr-ref: ADR-004, ADR-013, ADR-022
  * @data-source: client-session (server period-cache remains SSOT)
  * @read-cache-json: client useState keyed by period|anchor
@@ -30,7 +31,7 @@ type VersionResponse = {
   financeSealedMonths: number
 }
 
-const STORE_KEY = 'daily-ops-client-metrics-cache-v3'
+const STORE_KEY = 'daily-ops-client-metrics-cache-v4'
 
 /** Soft TTL before we bother the version endpoint. */
 const TTL_MS: Record<ClientMetricsFreshnessTier, number> = {

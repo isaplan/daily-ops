@@ -1,9 +1,10 @@
 /**
  * @registry-id: dailyOpsPeriodCacheTypes
  * @created: 2026-08-08T21:20:00.000Z
- * @last-modified: 2026-08-09T17:30:00.000Z
+ * @last-modified: 2026-09-14T17:01:00.000Z
  * @description: Unified period-cache node + ratio snapshot shapes
- * @last-fix: [2026-08-09] Add tablesByHour for occupancy DTO projection (Phase 7)
+ * @last-fix: [2026-09-14] PeriodStaffWorkerRow: userName + loadedCost for sealed strip drawers
+ *   Prior: [2026-08-09] Add tablesByHour for occupancy DTO projection (Phase 7)
  * @adr-ref: PERIOD_CACHE_ADR L1, L2
  *
  * @exports-to:
@@ -88,8 +89,13 @@ export type PeriodTeamLaborRow = {
 
 export type PeriodStaffWorkerRow = {
   memberId: string
+  /** Display name from labor snapshot (optional on nodes sealed before 2026-09-14). */
+  userName?: string
   hours: number
+  /** Wage cost (employee). */
   wage: number
+  /** Loaded employer cost — preferred for strip drawer wages. */
+  loadedCost?: number
   team: string
   sick?: boolean
   leave?: boolean

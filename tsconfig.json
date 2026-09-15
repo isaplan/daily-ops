@@ -1,3 +1,15 @@
 {
-  "extends": "./.nuxt/tsconfig.json"
+  "extends": "./.nuxt/tsconfig.json",
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".output",
+    ".data",
+    "scripts",
+    "dev-docs",
+    "exports",
+    "modules/*/runtime/server/**",
+    "layers/*/server/**",
+    "layers/*/modules/*/runtime/server/**"
+  ]
 }
