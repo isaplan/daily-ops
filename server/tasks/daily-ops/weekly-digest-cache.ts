@@ -1,9 +1,9 @@
 /**
  * @registry-id: taskDailyOpsWeeklyDigestCache
  * @created: 2026-07-09T00:00:00.000Z
- * @last-modified: 2026-08-09T17:30:00.000Z
- * @description: Monday 01:00 — ensure period-cache week cascade for last ISO week (Phase 7)
- * @last-fix: [2026-08-09] Phase 7 — cascade period weeks; no weekly-digest read-cache write
+ * @last-modified: 2026-09-17T10:16:00.000Z
+ * @description: Monday 09:00 — ensure period-cache week cascade for last ISO week (Phase 7)
+ * @last-fix: [2026-09-17] Cron moved to Mon 09:00 (after 08:00 register + morning syncs)
  * @adr-ref: PERIOD_CACHE_ADR L2
  * @exports-to: nuxt.config.ts → nitro.scheduledTasks
  */

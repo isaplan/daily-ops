@@ -440,7 +440,7 @@ API endpoint (`bundle.get.ts`) intelligently serves from the appropriate cache l
    - `calendar_events` — national holidays, regio Midden school holidays, religious observances, major sports (e.g. Oranje WK 2026), and custom one-off events. Seeded via script; custom events via Weekly Reports UI. App-wide SSOT for sales-context events.
    - `weekly_reports` — one sealed document per `weekKey` + `locationId` (per venue only, no combined "all" doc). Contains denormalized `digest` (from `buildWeeklyDigest`), `weather`, `events`, and user `sections` (comments/todos/agrees per topic).
 
-3. **Build path:** `buildWeeklyDigest` unchanged. New `buildWeeklyReportComputed` enriches digest with weather + events and writes to `weekly_reports`. Cron `daily-ops:weekly-report-build` runs Monday 01:15 Amsterdam for last 5 weeks × 3 venues.
+3. **Build path:** `buildWeeklyDigest` unchanged. New `buildWeeklyReportComputed` enriches digest with weather + events and writes to `weekly_reports`. Cron `daily-ops:weekly-report-build` runs Monday **09:15** Amsterdam (after 08:00 register rollover + morning syncs) for last 5 weeks × 3 venues. Companion `daily-ops:weekly-digest-cache` at Monday **09:00**.
 
 4. **Freeze rule:** Computed fields (digest, weather, events) auto-refresh until **14 days after week end**, then `frozenAt` is set and computed fields stop updating. User sections (comments/todos/agreements) remain editable always.
 

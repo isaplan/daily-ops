@@ -1,9 +1,9 @@
 /**
  * @registry-id: taskDailyOpsMonthlyReportBuild
  * @created: 2026-07-17T00:00:00.000Z
- * @last-modified: 2026-07-17T00:00:00.000Z
- * @description: 1st of month 01:15 — build sealed monthly_reports for last 3 months × 3 venues
- * @last-fix: [2026-07-17] Initial monthly report document build task
+ * @last-modified: 2026-09-17T17:05:00.000Z
+ * @description: 1st of month 09:15 — build sealed monthly_reports for last 3 months × 3 venues
+ * @last-fix: [2026-09-17] Cron moved to 1st 09:15 (after 08:00 register + morning syncs)
  * @adr-ref: ADR-015
  * @exports-to: nuxt.config.ts → nitro.scheduledTasks
  */

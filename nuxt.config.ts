@@ -65,12 +65,12 @@ if (enableNitroScheduled && !disableIntegrationsSchedule) {
   scheduledTasks['0 6 * * *'] = ['integrations:bork-eitje-morning-maintenance']
   scheduledTasks['30 6 1 * *'] = ['integrations:bork-eitje-historical-monthly']
   Object.assign(scheduledTasks, buildBorkEitjeDailyNitroCronEntries())
-  /** Weekly digest read-cache — Monday 01:00 Amsterdam (last completed ISO week). */
-  scheduledTasks['0 1 * * 1'] = ['daily-ops:weekly-digest-cache']
-  /** Weekly report sealed documents — Monday 01:15 Amsterdam. */
-  scheduledTasks['15 1 * * 1'] = ['daily-ops:weekly-report-build']
-  /** Monthly report sealed documents — 1st of month 01:15 Amsterdam. */
-  scheduledTasks['15 1 1 * *'] = ['daily-ops:monthly-report-build']
+  /** Weekly digest period-cache cascade — Monday 09:00 Amsterdam (after 08:00 register rollover + morning syncs). */
+  scheduledTasks['0 9 * * 1'] = ['daily-ops:weekly-digest-cache']
+  /** Weekly report sealed documents — Monday 09:15 Amsterdam. */
+  scheduledTasks['15 9 * * 1'] = ['daily-ops:weekly-report-build']
+  /** Monthly report sealed documents — 1st of month 09:15 Amsterdam (after 08:00 register + morning syncs). */
+  scheduledTasks['15 9 1 * *'] = ['daily-ops:monthly-report-build']
   /** The Hague weather sync — daily 06:15 Amsterdam. */
   scheduledTasks['15 6 * * *'] = ['daily-ops:weather-sync']
 }

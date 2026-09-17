@@ -1,14 +1,15 @@
 /**
  * @registry-id: dailyOpsAggregateBundles
  * @created: 2026-06-05T18:48:00.000Z
- * @last-modified: 2026-07-16T00:00:00.000Z
+ * @last-modified: 2026-09-17T10:16:00.000Z
  * @description: Aggregate multiple daily dashboard bundles into weekly/monthly/yearly totals
- * @last-fix: [2026-07-16] Keep profitByInterval on totalsOnly rollups; strip day-only extras
- *   Prior: [2026-07-14] Rollup profit via ADR-014 net-profit SSOT
+ * @last-fix: [2026-09-17] Fix getIsoWeek off-by-one (must match weekRangeFromKey)
+ *   Prior: [2026-07-16] Keep profitByInterval on totalsOnly rollups; strip day-only extras
  * @adr-ref: ADR-004, ADR-008, ADR-010, ADR-013, ADR-014
  *
  * @exports-to:
  * ✓ server/utils/dailyOpsSnapshot/cacheCascade.ts
+ * ✓ server/utils/dailyOpsWeeklyReport/weekRange.ts
  */
 
 import type { DailyOpsDashboardBundleDto } from './fetchDashboardBundle'
@@ -200,21 +201,16 @@ export function aggregateDailyBundles(
   }
 }
 
-/** ISO week number (W01-W53) for a date. */
+/** ISO week number (W01-W53) for a date. Must round-trip with weekRangeFromKey. */
 export function getIsoWeek(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number)
   const date = new Date(Date.UTC(y!, m! - 1, d!))
-  
-  // ISO week: Thursday in target week determines year
-  const thursday = new Date(date)
-  thursday.setUTCDate(date.getUTCDate() + 3 - ((date.getUTCDay() + 6) % 7))
-  const year = thursday.getUTCFullYear()
-  
-  // Week 1 = first Thursday of year
-  const jan4 = new Date(Date.UTC(year, 0, 4))
-  const weekNo = Math.ceil(((thursday.getTime() - jan4.getTime()) / 86400000 + jan4.getUTCDay() + 1) / 7)
-  
-  return `${year}-W${String(weekNo).padStart(2, '0')}`
+  // ISO: Thursday of this week determines the week-year
+  const dayNum = date.getUTCDay() || 7
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum)
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1))
+  const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1) / 7)
+  return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`
 }
 
 /** Get month key (YYYY-MM) for a date. */
