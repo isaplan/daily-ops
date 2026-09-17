@@ -18,7 +18,7 @@
     </div>
     <div
       ref="containerRef"
-      class="scrollbar-hide overflow-x-auto overscroll-x-contain touch-pan-x p-4"
+      class="scrollbar-hide min-w-0 overflow-x-auto overscroll-contain p-4"
     >
       <svg
         ref="svgRef"
@@ -33,20 +33,29 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * @registry-id: AccountingPnlStackChart
+ * @last-modified: 2026-09-17T01:30:00.000Z
+ * @description: Grouped revenue bars by venue (year or month)
+ * @last-fix: [2026-09-17] Grouped VKB/BEA/LAT bars + location chart colors
+ */
 import * as d3 from 'd3'
 import type {
   AccountingPnlMonthGridDto,
   AccountingPnlYearGridDto,
 } from '~/types/accounting-pnl-benchmark'
-import type { AccountingPnlRow, AccountingPnlVenueId } from '~/utils/accountingPnlData'
-import { ACCOUNTING_PNL_VENUES } from '~/utils/accountingPnlData'
+import type { AccountingPnlVenueId } from '~/utils/accountingPnlData'
+import {
+  ACCOUNTING_PNL_LOCATION_ID_TO_VENUE,
+  ACCOUNTING_PNL_VENUES,
+} from '~/utils/accountingPnlData'
 import { formatAccountingPnlCompact } from '~/utils/accountingPnlFormat'
 
 type PnlChartLayout = 'year' | 'month'
 type PnlValueMode = 'amount' | 'percent'
 
-type StackSegment = {
-  key: string
+type LegendItem = {
+  key: AccountingPnlVenueId
   label: string
   color: string
 }
@@ -54,25 +63,21 @@ type StackSegment = {
 type BarDatum = {
   groupKey: string
   groupLabel: string
-  barKey: string
-  barLabel: string
-  segments: Record<string, number>
+  venueId: AccountingPnlVenueId
+  venueLabel: string
+  value: number
+  color: string
 }
 
-const VENUE_COLORS: Record<AccountingPnlVenueId, string> = {
-  vkb: '#111827',
-  bea: '#4B5563',
-  lat: '#9CA3AF',
+const VENUE_TO_LOCATION_ID: Record<AccountingPnlVenueId, string> = Object.fromEntries(
+  Object.entries(ACCOUNTING_PNL_LOCATION_ID_TO_VENUE).map(([locationId, venueId]) => [venueId, locationId]),
+) as Record<AccountingPnlVenueId, string>
+
+const FALLBACK_VENUE_COLORS: Record<AccountingPnlVenueId, string> = {
+  vkb: '#2563eb',
+  bea: '#059669',
+  lat: '#d97706',
 }
-
-const PNL_SEGMENT_DEFS: StackSegment[] = [
-  { key: 'cogs', label: 'COGS', color: '#374151' },
-  { key: 'labor', label: 'Labor', color: '#6B7280' },
-  { key: 'fixed', label: 'Fixed', color: '#D1D5DB' },
-  { key: 'result', label: 'Result', color: '#059669' },
-]
-
-const NEGATIVE_FILL = '#DC2626'
 
 const props = withDefaults(
   defineProps<{
@@ -95,85 +100,75 @@ const props = withDefaults(
   },
 )
 
+const { chartColorFor, colorByLocationId } = useDailyOpsLocationChartColors()
+
 const containerRef = ref<HTMLElement | null>(null)
 const svgRef = ref<SVGSVGElement | null>(null)
 const containerWidth = ref(720)
 
 const svgHeight = computed(() => props.height)
-const margin = { top: 12, right: 16, bottom: 52, left: 56 }
+const margin = { top: 12, right: 16, bottom: 40, left: 56 }
 
 const activeVenueSet = computed(() => new Set(props.activeVenueIds))
 
-const venueSegments = computed((): StackSegment[] =>
+function colorForVenue (venueId: AccountingPnlVenueId): string {
+  const locationId = VENUE_TO_LOCATION_ID[venueId]
+  if (locationId && colorByLocationId.value.has(locationId)) {
+    return chartColorFor(locationId)
+  }
+  return FALLBACK_VENUE_COLORS[venueId]
+}
+
+const legendItems = computed((): LegendItem[] =>
   ACCOUNTING_PNL_VENUES
     .filter((v) => activeVenueSet.value.has(v.id))
-    .map((v) => ({ key: v.id, label: v.shortLabel, color: VENUE_COLORS[v.id] })),
+    .map((v) => ({
+      key: v.id,
+      label: v.shortLabel,
+      color: colorForVenue(v.id),
+    })),
 )
-
-const stackSegments = computed((): StackSegment[] =>
-  props.layout === 'year' ? venueSegments.value : PNL_SEGMENT_DEFS,
-)
-
-const legendItems = computed(() => stackSegments.value)
 
 const ariaLabel = computed(() =>
   props.layout === 'year'
-    ? 'Stacked revenue by year and venue'
-    : 'Stacked P&L by month and venue',
+    ? 'Revenue by year and venue'
+    : 'Revenue by month and venue',
 )
 
-function pnlSegment (row: AccountingPnlRow, key: string): number {
-  switch (key) {
-    case 'cogs': return row.cogs
-    case 'labor': return row.labor
-    case 'fixed': return row.fixed
-    case 'result': return row.result
-    default: return 0
-  }
-}
-
-function scaledValue (value: number, revenue: number): number {
-  if (props.valueMode !== 'percent') return value
-  const base = Math.abs(revenue)
-  if (base <= 0) return value < 0 ? -100 : 0
-  return (value / base) * 100
+function scaledRevenue (revenue: number, groupTotal: number): number {
+  if (props.valueMode !== 'percent') return revenue
+  if (groupTotal <= 0) return 0
+  return (revenue / groupTotal) * 100
 }
 
 const barData = computed((): BarDatum[] => {
   if (props.layout === 'year' && props.yearGrid) {
-    return props.yearGrid.columns.map((column) => {
+    return props.yearGrid.columns.flatMap((column) => {
       const activeVenues = column.venues.filter((v) => activeVenueSet.value.has(v.key))
-      const totalRevenue = activeVenues.reduce((sum, v) => sum + v.row.revenue, 0)
-      const segments: Record<string, number> = {}
-      for (const venue of activeVenues) {
-        segments[venue.key] = scaledValue(venue.row.revenue, totalRevenue)
-      }
-      return {
+      const groupTotal = activeVenues.reduce((sum, v) => sum + v.row.revenue, 0)
+      return activeVenues.map((venue) => ({
         groupKey: String(column.year),
-        groupLabel: column.year === 2026 ? '2026' : String(column.year),
-        barKey: 'year',
-        barLabel: String(column.year),
-        segments,
-      }
+        groupLabel: String(column.year),
+        venueId: venue.key,
+        venueLabel: venue.shortLabel,
+        value: scaledRevenue(venue.row.revenue, groupTotal),
+        color: colorForVenue(venue.key),
+      }))
     })
   }
 
   if (props.layout === 'month' && props.monthGrid) {
     return props.monthGrid.columns.flatMap((column) => {
       const activeVenues = column.venues.filter((v) => activeVenueSet.value.has(v.key))
-      return activeVenues.map((venue) => {
-        const segments: Record<string, number> = {}
-        for (const seg of PNL_SEGMENT_DEFS) {
-          segments[seg.key] = scaledValue(pnlSegment(venue.row, seg.key), venue.row.revenue)
-        }
-        return {
-          groupKey: String(column.month),
-          groupLabel: column.label.slice(0, 3),
-          barKey: venue.key,
-          barLabel: venue.shortLabel,
-          segments,
-        }
-      })
+      const groupTotal = activeVenues.reduce((sum, v) => sum + v.row.revenue, 0)
+      return activeVenues.map((venue) => ({
+        groupKey: String(column.month),
+        groupLabel: column.label.slice(0, 3),
+        venueId: venue.key,
+        venueLabel: venue.shortLabel,
+        value: scaledRevenue(venue.row.revenue, groupTotal),
+        color: colorForVenue(venue.key),
+      }))
     })
   }
 
@@ -182,10 +177,8 @@ const barData = computed((): BarDatum[] => {
 
 const svgWidth = computed(() => {
   const groupCount = new Set(barData.value.map((d) => d.groupKey)).size
-  const barsPerGroup = props.layout === 'month'
-    ? Math.max(props.activeVenueIds.filter((id) => activeVenueSet.value.has(id)).length, 1)
-    : 1
-  const groupWidth = barsPerGroup * 30 + 32
+  const barsPerGroup = Math.max(props.activeVenueIds.filter((id) => activeVenueSet.value.has(id)).length, 1)
+  const groupWidth = barsPerGroup * 28 + 36
   return Math.max(containerWidth.value, groupCount * groupWidth + margin.left + margin.right)
 })
 
@@ -206,16 +199,6 @@ function formatTooltipValue (value: number): string {
   return formatAccountingPnlCompact(value)
 }
 
-function barX (meta: BarDatum, x0: d3.ScaleBand<string>, x1: d3.ScaleBand<string>): number {
-  const groupX = x0(meta.groupKey) ?? 0
-  if (props.layout === 'month') return groupX + (x1(meta.barKey) ?? 0)
-  return groupX
-}
-
-function barWidth (x0: d3.ScaleBand<string>, x1: d3.ScaleBand<string>): number {
-  return props.layout === 'month' ? x1.bandwidth() : x0.bandwidth()
-}
-
 function createChart () {
   if (!svgRef.value) return
 
@@ -223,21 +206,18 @@ function createChart () {
   svg.selectAll('*').remove()
 
   const data = barData.value
-  const keys = stackSegments.value.map((s) => s.key)
-  if (!data.length || !keys.length) return
+  if (!data.length) return
 
   const innerWidth = svgWidth.value - margin.left - margin.right
-  const innerHeight = height - margin.top - margin.bottom
+  const innerHeight = svgHeight.value - margin.top - margin.bottom
 
   const groups = [...new Set(data.map((d) => d.groupKey))]
-  const barKeys = props.layout === 'month'
-    ? props.activeVenueIds.filter((id) => activeVenueSet.value.has(id))
-    : ['year']
+  const barKeys = props.activeVenueIds.filter((id) => activeVenueSet.value.has(id))
 
   const x0 = d3.scaleBand()
     .domain(groups)
     .range([0, innerWidth])
-    .paddingInner(props.layout === 'month' ? 0.45 : 0.35)
+    .paddingInner(0.35)
     .paddingOuter(0.08)
 
   const x1 = d3.scaleBand()
@@ -245,49 +225,22 @@ function createChart () {
     .range([0, x0.bandwidth()])
     .padding(0.12)
 
-  type StackRow = Record<string, number | string> & { _meta: BarDatum }
-  const stackInput: StackRow[] = data.map((d) => {
-    const positive: Record<string, number> = {}
-    for (const key of keys) {
-      const raw = Number(d.segments[key]) || 0
-      positive[key] = Math.max(0, raw)
-    }
-    return {
-      ...positive,
-      groupKey: d.groupKey,
-      barKey: d.barKey,
-      _meta: d,
-    }
-  })
-
-  const stack = d3.stack<StackRow>()
-    .keys(keys)
-    .value((d, key) => Number(d[key]) || 0)
-
-  const stacked = stack(stackInput)
-
-  let yMax = d3.max(stacked, (layer) => d3.max(layer, (d) => d[1])) ?? 0
-  let yMin = 0
-  for (const d of data) {
-    for (const key of keys) {
-      const raw = Number(d.segments[key]) || 0
-      if (raw < 0) yMin = Math.min(yMin, raw)
-    }
-  }
+  const yMax = d3.max(data, (d) => d.value) ?? 0
+  const yMin = d3.min(data, (d) => d.value) ?? 0
+  const domainMin = Math.min(0, yMin * 1.08)
+  const domainMax = Math.max(0, yMax * 1.05)
 
   const yScale = d3.scaleLinear()
-    .domain([yMin * 1.08, yMax * 1.05])
+    .domain([domainMin, domainMax])
     .nice()
     .range([innerHeight, 0])
 
   const zeroY = yScale(0)
-  const colorFor = (key: string) =>
-    stackSegments.value.find((s) => s.key === key)?.color ?? '#111827'
 
   const g = svg.append('g')
     .attr('transform', `translate(${margin.left},${margin.top})`)
 
-  if (yMin < 0) {
+  if (domainMin < 0) {
     g.append('line')
       .attr('x1', 0)
       .attr('x2', innerWidth)
@@ -297,64 +250,18 @@ function createChart () {
       .attr('stroke-width', 1)
   }
 
-  for (const d of data) {
-    for (const key of keys) {
-      const raw = Number(d.segments[key]) || 0
-      if (raw >= 0) continue
-      const meta = d
-      const segLabel = stackSegments.value.find((s) => s.key === key)?.label ?? key
-      g.append('rect')
-        .attr('x', barX(meta, x0, x1))
-        .attr('y', yScale(0))
-        .attr('height', Math.abs(yScale(raw) - zeroY))
-        .attr('width', barWidth(x0, x1))
-        .attr('fill', NEGATIVE_FILL)
-        .attr('class', 'transition-opacity hover:opacity-80')
-        .append('title')
-        .text(props.layout === 'month'
-          ? `${meta.groupLabel} · ${meta.barLabel} · ${segLabel}: ${formatTooltipValue(raw)}`
-          : `${meta.groupLabel} · ${segLabel}: ${formatTooltipValue(raw)}`)
-    }
-  }
-
-  for (const layer of stacked) {
-    const layerG = g.append('g').attr('class', 'layer')
-
-    layerG.selectAll('rect')
-      .data(layer)
-      .enter()
-      .append('rect')
-      .attr('fill', (d) => {
-        const raw = Number(d.data._meta.segments[layer.key]) || 0
-        if (raw <= 0) return 'transparent'
-        if (layer.key === 'result') return '#059669'
-        return colorFor(layer.key)
-      })
-      .attr('x', (d) => barX(d.data._meta, x0, x1))
-      .attr('y', (d) => {
-        const raw = Number(d.data._meta.segments[layer.key]) || 0
-        if (raw <= 0) return zeroY
-        return yScale(d[1])
-      })
-      .attr('height', (d) => {
-        const raw = Number(d.data._meta.segments[layer.key]) || 0
-        if (raw <= 0) return 0
-        return Math.abs(yScale(d[0]) - yScale(d[1]))
-      })
-      .attr('width', barWidth(x0, x1))
-      .attr('class', 'transition-opacity hover:opacity-80')
-      .append('title')
-      .text((d) => {
-        const meta = d.data._meta
-        const raw = Number(meta.segments[layer.key]) || 0
-        if (raw <= 0) return ''
-        const segLabel = stackSegments.value.find((s) => s.key === layer.key)?.label ?? layer.key
-        if (props.layout === 'month') {
-          return `${meta.groupLabel} · ${meta.barLabel} · ${segLabel}: ${formatTooltipValue(raw)}`
-        }
-        return `${meta.groupLabel} · ${segLabel}: ${formatTooltipValue(raw)}`
-      })
-  }
+  g.selectAll('rect.bar')
+    .data(data)
+    .enter()
+    .append('rect')
+    .attr('class', 'bar transition-opacity hover:opacity-80')
+    .attr('fill', (d) => d.color)
+    .attr('x', (d) => (x0(d.groupKey) ?? 0) + (x1(d.venueId) ?? 0))
+    .attr('width', x1.bandwidth())
+    .attr('y', (d) => (d.value >= 0 ? yScale(d.value) : zeroY))
+    .attr('height', (d) => Math.abs(yScale(d.value) - zeroY))
+    .append('title')
+    .text((d) => `${d.groupLabel} · ${d.venueLabel}: ${formatTooltipValue(d.value)}`)
 
   g.append('g')
     .attr('transform', `translate(0,${innerHeight})`)
@@ -368,21 +275,6 @@ function createChart () {
   g.append('g')
     .call(d3.axisLeft(yScale).ticks(6).tickFormat((d) => formatAxisValue(Number(d))))
     .call((axis) => axis.selectAll('text').attr('class', 'fill-gray-500 text-[10px]'))
-
-  if (props.layout === 'month') {
-    g.selectAll('text.venue-label')
-      .data(data)
-      .enter()
-      .append('text')
-      .attr('class', 'venue-label fill-gray-500 text-[9px] font-semibold')
-      .attr('text-anchor', 'middle')
-      .attr('x', (d) => {
-        const groupX = x0(d.groupKey) ?? 0
-        return groupX + (x1(d.barKey) ?? 0) + x1.bandwidth() / 2
-      })
-      .attr('y', innerHeight + 28)
-      .text((d) => d.barLabel)
-  }
 }
 
 let resizeObserver: ResizeObserver | null = null
@@ -403,7 +295,7 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
 })
 
-watch([barData, stackSegments, () => props.valueMode, svgWidth], () => {
+watch([barData, legendItems, () => props.valueMode, svgWidth, svgHeight], () => {
   nextTick(() => createChart())
 }, { deep: true })
 </script>

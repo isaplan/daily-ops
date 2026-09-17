@@ -1,9 +1,10 @@
 /**
  * @registry-id: dailyOpsPeriodCacheBuildDayNode
  * @created: 2026-08-08T21:20:00.000Z
- * @last-modified: 2026-09-14T17:01:00.000Z
+ * @last-modified: 2026-09-17T01:00:00.000Z
  * @description: Build one day-level DailyOpsPeriodNode from sealed snapshot sections
- * @last-fix: [2026-09-14] Seal staff userName + loadedCost for venue-strip KPI drawers
+ * @last-fix: [2026-09-17] Roll up byCategory/byProductTop into locationId=all day nodes (Products/Revenue All locations)
+ *   Prior: [2026-09-14] Seal staff userName + loadedCost for venue-strip KPI drawers
  *   Prior: [2026-08-09] Seal tablesByHour for Phase 7 occupancy projection
  * @adr-ref: PERIOD_CACHE_ADR L2, L3
  * @data-source: snapshot-sections
@@ -417,6 +418,8 @@ export function aggregateVenueDayNodes (
   const workerRevMap = new Map<string, PeriodWorkerRevenueRow>()
   const tableRevMap = new Map<string, PeriodTableRevenueRow>()
   const staffWorkerMap = new Map<string, DailyOpsPeriodNode['staff']['workers'][number]>()
+  const categoryMap = new Map<string, { exVat: number; qty: number }>()
+  const productMap = new Map<string, { productId: string; name: string; exVat: number; qty: number }>()
 
   for (const v of venues) {
     exVat += v.revenue.exVat
@@ -435,6 +438,24 @@ export function aggregateVenueDayNodes (
       prev.hours += t.hours
       prev.loadedCost += t.loadedCost
       byTeamMap.set(t.team, prev)
+    }
+    for (const c of v.revenue.byCategory ?? []) {
+      const key = c.name.trim() || '—'
+      const prev = categoryMap.get(key) ?? { exVat: 0, qty: 0 }
+      prev.exVat += c.exVat
+      prev.qty += c.qty
+      categoryMap.set(key, prev)
+    }
+    for (const p of v.revenue.byProductTop ?? []) {
+      const key = p.productId || p.name
+      if (!key) continue
+      const prev = productMap.get(key)
+      if (prev) {
+        prev.exVat += p.exVat
+        prev.qty += p.qty
+      } else {
+        productMap.set(key, { productId: p.productId, name: p.name, exVat: p.exVat, qty: p.qty })
+      }
     }
     for (const w of v.revenue.byWorker ?? []) {
       const key = w.workerId || w.workerName
@@ -498,8 +519,13 @@ export function aggregateVenueDayNodes (
       vat: round2(vat),
       food: round2(food),
       beverage: round2(beverage),
-      byCategory: [],
-      byProductTop: [],
+      byCategory: [...categoryMap.entries()]
+        .map(([name, v]) => ({ name, exVat: round2(v.exVat), qty: v.qty }))
+        .sort((a, b) => b.exVat - a.exVat),
+      byProductTop: [...productMap.values()]
+        .map((p) => ({ ...p, exVat: round2(p.exVat) }))
+        .sort((a, b) => b.exVat - a.exVat)
+        .slice(0, 50),
       byHour: [],
       byWorker: [...workerRevMap.values()],
       byTable: [...tableRevMap.values()],

@@ -131,8 +131,9 @@
               type="button"
               class="rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-colors"
               :class="activeVenueIds.has(venue.value)
-                ? 'border-gray-900 bg-gray-900 text-white'
-                : 'border-gray-300 bg-white text-gray-600 hover:border-gray-900 hover:text-gray-900'"
+                ? 'text-white'
+                : 'bg-white text-gray-600 hover:opacity-90'"
+              :style="venuePillStyle(venue.value)"
               :aria-pressed="activeVenueIds.has(venue.value)"
               :disabled="editing"
               @click="toggleVenue(venue.value)"
@@ -211,9 +212,9 @@
 <script setup lang="ts">
 /**
  * @registry-id: dailyOpsFinancePnl
- * @last-modified: 2026-08-11T21:30:00.000Z
+ * @last-modified: 2026-09-17T01:30:00.000Z
  * @description: Accounting P&L benchmarks with manual edit/save
- * @last-fix: [2026-08-11] Year table uses yearGrid + Total column (like months)
+ * @last-fix: [2026-09-17] Venue pills use location chart colors
  * @adr-ref: ADR-013, ADR-014
  * @data-source: direct-db
  * @read-cache-json: none
@@ -227,6 +228,7 @@ import type {
 } from '~/types/accounting-pnl-benchmark'
 import type { AccountingPnlVenueId } from '~/utils/accountingPnlData'
 import {
+  ACCOUNTING_PNL_LOCATION_ID_TO_VENUE,
   ACCOUNTING_PNL_MONTH_LONG_LABELS,
   ACCOUNTING_PNL_VENUES,
   ACCOUNTING_PNL_YEARS,
@@ -240,11 +242,39 @@ type PnlValueMode = 'amount' | 'percent'
 
 const ALL_VENUE_IDS: AccountingPnlVenueId[] = ['vkb', 'bea', 'lat']
 
+const VENUE_TO_LOCATION_ID: Record<AccountingPnlVenueId, string> = Object.fromEntries(
+  Object.entries(ACCOUNTING_PNL_LOCATION_ID_TO_VENUE).map(([locationId, venueId]) => [venueId, locationId]),
+) as Record<AccountingPnlVenueId, string>
+
+const FALLBACK_VENUE_COLORS: Record<AccountingPnlVenueId, string> = {
+  vkb: '#2563eb',
+  bea: '#059669',
+  lat: '#d97706',
+}
+
+const { chartColorFor, colorByLocationId } = useDailyOpsLocationChartColors()
+
 const viewMode = ref<PnlViewMode>('year')
 const displayMode = ref<PnlDisplayMode>('table')
 const valueMode = ref<PnlValueMode>('amount')
 const selectedYear = ref<AccountingPnlYear>(2026)
 const activeVenueIds = ref<Set<AccountingPnlVenueId>>(new Set(ALL_VENUE_IDS))
+
+function venueColor (id: AccountingPnlVenueId): string {
+  const locationId = VENUE_TO_LOCATION_ID[id]
+  if (locationId && colorByLocationId.value.has(locationId)) {
+    return chartColorFor(locationId)
+  }
+  return FALLBACK_VENUE_COLORS[id]
+}
+
+function venuePillStyle (id: AccountingPnlVenueId): Record<string, string> {
+  const color = venueColor(id)
+  if (activeVenueIds.value.has(id)) {
+    return { backgroundColor: color, borderColor: color, color: '#fff' }
+  }
+  return { backgroundColor: '#fff', borderColor: color, color }
+}
 
 const editing = ref(false)
 const startingEdit = ref(false)

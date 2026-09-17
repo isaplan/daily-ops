@@ -1,11 +1,11 @@
 <template>
   <div
-    class="overflow-hidden rounded-lg border-2 border-gray-900 bg-white"
+    class="min-w-0 overflow-hidden rounded-lg border-2 border-gray-900 bg-white"
     :class="periodGridColumns.length || layout === 'year' ? 'max-h-[calc(100dvh-16rem)]' : ''"
   >
     <div
-      class="overflow-auto overscroll-x-contain touch-pan-x"
-      :class="periodGridColumns.length || layout === 'year' ? 'max-h-[calc(100dvh-16rem)]' : 'overflow-x-auto'"
+      class="min-w-0 overflow-auto overscroll-contain"
+      :class="periodGridColumns.length || layout === 'year' ? 'max-h-[calc(100dvh-16rem)]' : ''"
     >
       <!-- Year fallback (no yearGrid): venues as columns -->
       <table
@@ -246,9 +246,9 @@
 <script setup lang="ts">
 /**
  * @registry-id: AccountingPnlSummaryTable
- * @last-modified: 2026-08-11T21:30:00.000Z
+ * @last-modified: 2026-09-17T01:30:00.000Z
  * @description: Accounting P&L summary table with optional live cell edit
- * @last-fix: [2026-08-11] Year grid table with Total column (same pattern as months)
+ * @last-fix: [2026-09-17] Restore max-h both-axis scroll; drop touch-pan-x for mobile X+Y
  */
 import type {
   AccountingPnlMonthGridColumn,

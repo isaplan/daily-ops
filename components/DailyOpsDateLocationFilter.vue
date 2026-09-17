@@ -63,15 +63,30 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * @registry-id: DailyOpsDateLocationFilter
+ * @last-modified: 2026-09-16T12:30:00.000Z
+ * @description: Shared location + quick-date filter for Hours/Sales overview
+ * @last-fix: [2026-09-16] Use Amsterdam register-day presets (no UTC toISOString off-by-one)
+ *
+ * @exports-to:
+ * ✓ pages/daily-ops/hours.vue
+ * ✓ pages/daily-ops/sales/index.vue
+ */
 import { computed } from 'vue'
+import {
+  AMSTERDAM_TZ,
+  addCalendarDaysYmd,
+  amsterdamOpenRegisterBusinessDateYmd,
+} from '~/utils/dailyOpsBusinessDate'
 
-interface FilterValue {
+type FilterValue = {
   locationId: string
   startDate: string
   endDate: string
 }
 
-interface DatePreset {
+type DatePreset = {
   label: string
   dayName: string
   dateStr: string
@@ -93,22 +108,24 @@ const locationOptions = computed(() => [
   ...props.locations.map((l: { _id: string; name: string }) => ({ label: l.name, value: l._id })),
 ])
 
-const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+function weekdayLongForBusinessYmd(ymd: string): string {
+  const parts = ymd.split('-').map((x) => Number(x))
+  const y = parts[0] ?? 0
+  const m = parts[1] ?? 1
+  const d = parts[2] ?? 1
+  const ref = new Date(Date.UTC(y, m - 1, d, 12, 0, 0))
+  return new Intl.DateTimeFormat('en-GB', { timeZone: AMSTERDAM_TZ, weekday: 'long' }).format(ref)
+}
 
+/** Last 7 register business days (i=0 = open register today). */
 const datePresets = computed(() => {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
+  const registerToday = amsterdamOpenRegisterBusinessDateYmd()
   return Array.from({ length: 7 }, (_, i) => {
-    const date = new Date(today)
-    date.setDate(date.getDate() - i)
-    const dateStr = date.toISOString().split('T')[0]
-    const dayName = dayNames[date.getDay()]
+    const dateStr = addCalendarDaysYmd(registerToday, -i)
     const label = i === 0 ? 'Today' : i === 1 ? 'Yesterday' : `${i}d ago`
-
     return {
       label,
-      dayName,
+      dayName: weekdayLongForBusinessYmd(dateStr),
       dateStr,
       value: dateStr,
       daysOffset: i,

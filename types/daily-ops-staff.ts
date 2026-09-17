@@ -145,6 +145,8 @@ export type DailyOpsStaffPlusminMemberRow = {
   weekDelta: number
   workedHours: number
   contractHours: number
+  /** Comma-separated venue labels worked in the display range (empty when single-venue query). */
+  locationLabel?: string
 }
 
 export type DailyOpsStaffPlusminVenueRow = {

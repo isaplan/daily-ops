@@ -1,13 +1,18 @@
 /**
  * @registry-id: dailyOpsWeeklyReportBuildDigest
  * @created: 2026-07-09T00:00:00.000Z
- * @last-modified: 2026-08-09T17:55:00.000Z
+ * @last-modified: 2026-09-16T15:15:00.000Z
  * @description: Aggregate 7 period-cache day nodes into WeeklyDigestDto (Phase 7 GET)
- * @last-fix: [2026-08-09] ZERO-GET — empty attendance/plusmin/opening; occ from period-cache
+ * @last-fix: [2026-09-16] Real staffPlusmin + attendance via resolvePlusminFromPeriodCache / resolveAttendanceFromPeriodCache (was zero-stub)
+ *   Prior: [2026-08-09] ZERO-GET — empty attendance/plusmin/opening; occ from period-cache
  *   Prior: [2026-08-09] Phase 7 — period-cache only (no snapshot sections / weekly-digest profile)
  * @adr-ref: ADR-004, ADR-013, PERIOD_CACHE_ADR L2, L3
  * @data-source: period-cache
  * @read-cache-json: daily_ops_period_cache · level=day
+ *
+ * @imports-from:
+ *   - server/utils/dailyOpsPeriodCache/resolvePlusminFromPeriodCache.ts
+ *   - server/utils/dailyOpsPeriodCache/resolveAttendanceFromPeriodCache.ts
  *
  * @exports-to:
  * ✓ server/api/daily-ops/analytics/weekly-digest.get.ts
@@ -23,6 +28,7 @@ import type {
   DailyOpsSnapshotRevenueWorkersSection,
 } from '~/types/daily-ops-snapshot'
 import type {
+  WeeklyAttendanceStaffRow,
   WeeklyAttendanceSummary,
   WeeklyCategoryMargin,
   WeeklyCompareTrend,
@@ -32,12 +38,15 @@ import type {
   WeeklyOpeningClosingSummary,
   WeeklyProductRow,
   WeeklySpaceMargin,
+  WeeklyStaffPlusminRow,
   WeeklyStaffPlusminSummary,
   WeeklyStaffRanking,
   WeeklyTargetsDto,
   WeeklyTeamBreakdown,
   WeeklyUpsellMetric,
 } from '~/types/daily-ops-weekly-report'
+import type { DailyOpsStaffPlusminMemberRow } from '~/types/daily-ops-staff'
+import { sumPlusMinus } from '../dailyOpsStaff/computeStaffPlusminPeriod'
 import { DEFAULT_PNL_ASSUMPTIONS } from '~/utils/dailyOpsPnlAssumptionsDefaults'
 import { VENUE_STRIP_LOCATIONS } from '../venueStrip/constants'
 import {
@@ -64,6 +73,8 @@ import { buildWeeklyTableOccupancy } from './buildWeeklyTableOccupancy'
 import { occupancyPctByRangeKeys } from '../dailyOpsVenueTables/occupancyPctByRangeKeys'
 import { loadPeriodDayNodesForRange } from '../dailyOpsPeriodCache/loadPeriodDayNodesForRange'
 import type { DailyOpsPeriodNode } from '~/types/daily-ops-period-cache'
+import { resolvePlusminFromPeriodCache } from '../dailyOpsPeriodCache/resolvePlusminFromPeriodCache'
+import { resolveAttendanceFromPeriodCache } from '../dailyOpsPeriodCache/resolveAttendanceFromPeriodCache'
 
 const UPSell_PATTERNS: Record<WeeklyUpsellMetric['key'], RegExp> = {
   water: /water|spa\b|spa\s*rood|spa\s*blauw/i,
@@ -86,28 +97,69 @@ function locationNameFor(id: string): string {
   return hit?.locationName ?? id
 }
 
-/** Not yet sealed on period nodes — zeros on GET (no Eitje). */
-function emptyAttendance (): WeeklyAttendanceSummary {
+function toWeeklyStaffPlusminRow (r: DailyOpsStaffPlusminMemberRow): WeeklyStaffPlusminRow {
   return {
-    ziekHours: 0,
-    ziekStaffCount: 0,
-    verlofStaffCount: 0,
-    verlofHours: 0,
-    ziekStaff: [],
-    verlofStaff: [],
+    memberId: r.memberId,
+    userName: r.userName,
+    teamName: r.teamName,
+    locationLabel: r.locationLabel ?? '',
+    workedHours: r.workedHours,
+    contractHours: r.contractHours,
+    weekDelta: r.weekDelta,
   }
 }
 
-function emptyStaffPlusmin (): WeeklyStaffPlusminSummary {
+/** Staff ± hours for the digest week from period-cache workers + members uren-contract. */
+async function buildStaffPlusmin (db: Db, range: WeeklyRange, locationId: string): Promise<WeeklyStaffPlusminSummary> {
+  const dto = await resolvePlusminFromPeriodCache(
+    db,
+    {
+      displayStart: range.startDate,
+      displayEnd: range.endDate,
+      displayLabel: range.label,
+      monthStart: range.startDate,
+      monthEnd: range.endDate,
+      monthLabel: range.label,
+      weekStart: range.startDate,
+      weekEnd: range.endDate,
+      weekLabel: range.label,
+    },
+    locationId,
+  )
+  const totals = sumPlusMinus(dto.members.map((m) => m.weekDelta))
   return {
-    plusHours: 0,
-    minusHours: 0,
-    netDelta: 0,
-    overThreshold: 0,
-    underThreshold: 0,
-    over: [],
-    under: [],
-    members: [],
+    plusHours: totals.plusHours,
+    minusHours: totals.minusHours,
+    netDelta: totals.net,
+    overThreshold: dto.week.overThreshold,
+    underThreshold: dto.week.underThreshold,
+    over: dto.weekKpis.over.map(toWeeklyStaffPlusminRow),
+    under: dto.weekKpis.under.map(toWeeklyStaffPlusminRow),
+    members: dto.members.map(toWeeklyStaffPlusminRow),
+  }
+}
+
+/** Ziek/verlof attendance for the digest week from period-cache staff.workers. */
+async function buildAttendance (db: Db, range: WeeklyRange, locationId: string): Promise<WeeklyAttendanceSummary> {
+  const kpis = await resolveAttendanceFromPeriodCache(db, {
+    period: 'last-week',
+    startDate: range.startDate,
+    endDate: range.endDate,
+    locationId: locationId === 'all' ? undefined : locationId,
+  })
+  const toRow = (r: { userId: string; userName: string; teamName: string; hours: number }): WeeklyAttendanceStaffRow => ({
+    userId: r.userId,
+    userName: r.userName,
+    teamName: r.teamName,
+    hours: r.hours,
+  })
+  return {
+    ziekHours: kpis.sick.hours,
+    ziekStaffCount: kpis.sick.workers,
+    verlofStaffCount: kpis.leave.workers,
+    verlofHours: kpis.leave.hours,
+    ziekStaff: kpis.sick.venues.flatMap((v) => v.rows.map(toRow)),
+    verlofStaff: kpis.leave.venues.flatMap((v) => v.rows.map(toRow)),
   }
 }
 
@@ -842,8 +894,10 @@ export async function buildWeeklyDigest(
     occupancyPct: null as number | null,
   }
 
-  const attendance = emptyAttendance()
-  const staffPlusmin = emptyStaffPlusmin()
+  const [attendance, staffPlusmin] = await Promise.all([
+    buildAttendance(db, range, locationId),
+    buildStaffPlusmin(db, range, locationId),
+  ])
   const openingClosing = emptyOpeningClosing()
   const tableOccupancy = await buildWeeklyTableOccupancy(
     db,

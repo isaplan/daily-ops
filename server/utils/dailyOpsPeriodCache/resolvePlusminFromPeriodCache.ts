@@ -1,14 +1,17 @@
 /**
  * @registry-id: dailyOpsPeriodCacheResolvePlusmin
  * @created: 2026-08-09T01:00:00.000Z
- * @last-modified: 2026-08-09T01:00:00.000Z
+ * @last-modified: 2026-09-16T15:10:00.000Z
  * @description: Staff plus/min summary from period-cache day nodes + members contracts
- * @last-fix: [2026-08-09] PERIOD_CACHE_ADR L2 — no live Eitje aggregation on GET
+ * @last-fix: [2026-09-16] Optional locationId filter + locationLabel per member (reused by weekly/monthly digest)
+ *   Prior: [2026-08-09] PERIOD_CACHE_ADR L2 — no live Eitje aggregation on GET
  * @adr-ref: PERIOD_CACHE_ADR L2
  * @data-source: period-cache
  *
  * @exports-to:
  * ✓ server/api/daily-ops/staff/plusmin-summary.get.ts
+ * ✓ server/utils/dailyOpsWeeklyReport/buildWeeklyDigest.ts
+ * ✓ server/utils/dailyOpsWeeklyReport/buildMonthlyDigest.ts
  */
 
 import type { Db } from 'mongodb'
@@ -43,12 +46,17 @@ type WorkAcc = {
 export async function resolvePlusminFromPeriodCache (
   db: Db,
   input: StaffPlusminSummaryInput,
+  locationId?: string,
 ): Promise<DailyOpsStaffPlusminSummaryDto> {
   const fetchStart = [input.displayStart, input.monthStart, input.weekStart].sort()[0]!
   const fetchEnd = [input.displayEnd, input.monthEnd, input.weekEnd].sort().reverse()[0]!
+  const venues =
+    locationId && locationId !== 'all'
+      ? VENUE_STRIP_LOCATIONS.filter((v) => v.locationId === locationId)
+      : VENUE_STRIP_LOCATIONS
 
   const workByUser = new Map<string, WorkAcc>()
-  for (const venue of VENUE_STRIP_LOCATIONS) {
+  for (const venue of venues) {
     const nodes = await loadPeriodDayNodesForRange(db, {
       startDate: fetchStart,
       endDate: fetchEnd,
@@ -122,6 +130,10 @@ export async function resolvePlusminFromPeriodCache (
       venueAcc.set(locationId, cur)
     }
 
+    const locationLabel = [...work.displayByLoc.keys()]
+      .map((id) => VENUE_STRIP_LOCATIONS.find((v) => v.locationId === id)?.locationName ?? id)
+      .join(', ')
+
     memberRows.push({
       memberId: String(m._id),
       userName: name,
@@ -132,6 +144,7 @@ export async function resolvePlusminFromPeriodCache (
       weekDelta: week.delta,
       workedHours: display.worked,
       contractHours: display.contract,
+      locationLabel,
     })
   }
 

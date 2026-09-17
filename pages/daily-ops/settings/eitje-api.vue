@@ -245,20 +245,20 @@
         <UCard>
           <template #header>
             <div class="space-y-1">
-              <p class="font-semibold text-gray-900">Historical Data Sync</p>
-              <p class="text-sm text-gray-500">Sync last 30 days of data to catch any missed changes</p>
+              <p class="font-semibold text-gray-900">Historical Data Sync (7d)</p>
+              <p class="text-sm text-gray-500">Daily rolling 7-day backfill to catch missed changes (morning maintenance).</p>
             </div>
           </template>
 
           <div class="space-y-4">
             <div class="flex items-center justify-between">
               <div class="space-y-0.5">
-                <p class="text-sm font-medium text-gray-900">Enable Historical Data Sync</p>
-                <p class="text-sm text-gray-600">Sync last 30 days daily</p>
+                <p class="text-sm font-medium text-gray-900">Enable 7d Historical Sync</p>
+                <p class="text-sm text-gray-600">Sync last 7 days daily</p>
               </div>
               <SettingsCronSwitch
                 :model-value="Boolean(historicalCronStatus?.isActive)"
-                @update:model-value="(checked) => handleCronToggle('historical-data', checked)"
+                @update:model-value="(checked) => handleCronToggle('historical-data-7d', checked)"
               />
             </div>
 
@@ -282,6 +282,7 @@
                   <span class="text-gray-600">events</span>
                 </div>
               </div>
+              <p class="text-xs text-gray-500 mt-2">Schedule 06:00 Amsterdam</p>
             </div>
 
             <p v-if="historicalCronStatus?.lastRun" class="text-sm text-gray-600">
@@ -297,9 +298,74 @@
               variant="solid"
               size="sm"
               class="!bg-gray-900 !text-white hover:!bg-gray-800"
-              :loading="runningNowJob === 'historical-data'"
+              :loading="runningNowJob === 'historical-data-7d'"
               :disabled="!historicalCronStatus"
-              @click="runNow('historical-data')"
+              @click="runNow('historical-data-7d')"
+            >
+              Run Now
+            </UButton>
+          </div>
+        </UCard>
+
+        <UCard>
+          <template #header>
+            <div class="space-y-1">
+              <p class="font-semibold text-gray-900">Historical Data Sync (31d)</p>
+              <p class="text-sm text-gray-500">Monthly deep 31-day backfill (1st of month 06:30 Amsterdam).</p>
+            </div>
+          </template>
+
+          <div class="space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="space-y-0.5">
+                <p class="text-sm font-medium text-gray-900">Enable 31d Historical Sync</p>
+                <p class="text-sm text-gray-600">Sync last 31 days monthly</p>
+              </div>
+              <SettingsCronSwitch
+                :model-value="Boolean(historicalMonthlyCronStatus?.isActive)"
+                @update:model-value="(checked) => handleCronToggle('historical-data-31d', checked)"
+              />
+            </div>
+
+            <div class="border-t pt-4">
+              <p class="text-sm font-semibold mb-2 block text-gray-900">Endpoints being synced:</p>
+              <div class="grid grid-cols-2 gap-2 text-sm">
+                <div class="flex items-center gap-2">
+                  <UIcon name="i-lucide-check-circle" class="h-3 w-3 text-green-600" />
+                  <span class="text-gray-600">time_registration_shifts</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <UIcon name="i-lucide-check-circle" class="h-3 w-3 text-green-600" />
+                  <span class="text-gray-600">planning_shifts</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <UIcon name="i-lucide-check-circle" class="h-3 w-3 text-green-600" />
+                  <span class="text-gray-600">leave_requests</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <UIcon name="i-lucide-check-circle" class="h-3 w-3 text-green-600" />
+                  <span class="text-gray-600">events</span>
+                </div>
+              </div>
+              <p class="text-xs text-gray-500 mt-2">Schedule 06:30 on the 1st</p>
+            </div>
+
+            <p v-if="historicalMonthlyCronStatus?.lastRun" class="text-sm text-gray-600">
+              Last run: {{ new Date(String(historicalMonthlyCronStatus.lastRunUTC || historicalMonthlyCronStatus.lastRun)).toLocaleString() }}
+            </p>
+            <p v-if="historicalMonthlyCronStatus?.lastSyncMessage" class="text-xs text-gray-500 mt-1">
+              {{ historicalMonthlyCronStatus.lastSyncOk ? 'Sync: ' : 'Last error: ' }}{{ historicalMonthlyCronStatus.lastSyncMessage }}
+            </p>
+            <p v-if="!historicalMonthlyCronStatus" class="text-sm text-gray-600">
+              Cron job not configured yet. Toggle the switch to create it.
+            </p>
+            <UButton
+              variant="solid"
+              size="sm"
+              class="!bg-gray-900 !text-white hover:!bg-gray-800"
+              :loading="runningNowJob === 'historical-data-31d'"
+              :disabled="!historicalMonthlyCronStatus"
+              @click="runNow('historical-data-31d')"
             >
               Run Now
             </UButton>
@@ -313,9 +379,9 @@
 <script setup lang="ts">
 /**
  * @registry-id: dailyOpsSettingsEitjeApi
- * @last-modified: 2026-07-02T00:00:00.000Z
+ * @last-modified: 2026-09-16T12:30:00.000Z
  * @description: Eitje API settings admin
- * @last-fix: [2026-07-02] ADR-013 read-cache metadata
+ * @last-fix: [2026-09-16] Wire historical cron UI to historical-data-7d + 31d (not legacy historical-data)
  * @adr-ref: ADR-013
  * @data-source: direct-db
  * @read-cache-json: none
@@ -384,6 +450,7 @@ const connectionMessage = ref('')
 const dailyCronStatus = ref<CronConfig | null>(null)
 const masterCronStatus = ref<CronConfig | null>(null)
 const historicalCronStatus = ref<CronConfig | null>(null)
+const historicalMonthlyCronStatus = ref<CronConfig | null>(null)
 const runningNowJob = ref<string | null>(null)
 
 const loadCredentials = async () => {
@@ -404,14 +471,16 @@ const loadCredentials = async () => {
 
 const loadCronStatus = async () => {
   try {
-    const [daily, master, historical] = await Promise.all([
+    const [daily, master, historical7d, historical31d] = await Promise.all([
       $fetch<{ success: boolean; data?: CronConfig }>('/api/eitje/v2/cron?jobType=daily-data'),
       $fetch<{ success: boolean; data?: CronConfig }>('/api/eitje/v2/cron?jobType=master-data'),
-      $fetch<{ success: boolean; data?: CronConfig }>('/api/eitje/v2/cron?jobType=historical-data'),
+      $fetch<{ success: boolean; data?: CronConfig }>('/api/eitje/v2/cron?jobType=historical-data-7d'),
+      $fetch<{ success: boolean; data?: CronConfig }>('/api/eitje/v2/cron?jobType=historical-data-31d'),
     ])
     dailyCronStatus.value = daily.data ?? null
     masterCronStatus.value = master.data ?? null
-    historicalCronStatus.value = historical.data ?? null
+    historicalCronStatus.value = historical7d.data ?? null
+    historicalMonthlyCronStatus.value = historical31d.data ?? null
   } catch (error) {
     console.error('Failed to load cron status:', error)
   }
@@ -477,15 +546,19 @@ const handleCronToggle = async (jobType: string, enabled: boolean) => {
         ? dailyCronStatus.value
         : jobType === 'master-data'
           ? masterCronStatus.value
-          : historicalCronStatus.value
+          : jobType === 'historical-data-31d'
+            ? historicalMonthlyCronStatus.value
+            : historicalCronStatus.value
 
       if (!current) {
+        const isHistorical = jobType === 'historical-data-7d' || jobType === 'historical-data-31d'
         const defaultConfig = {
           isActive: true,
           schedule: jobType === 'daily-data' ? '0 1,8,15,18,19,20,21,23 * * *' :
                    jobType === 'master-data' ? '0 0 * * *' :
-                   '0 1 * * *',
-          enabledEndpoints: jobType === 'daily-data' || jobType === 'historical-data' ? {
+                   jobType === 'historical-data-31d' ? '30 6 1 * *' :
+                   '0 6 * * *',
+          enabledEndpoints: jobType === 'daily-data' || isHistorical ? {
             hours: true,
             revenue: true,
             planning: false,

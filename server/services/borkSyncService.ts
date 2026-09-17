@@ -1,8 +1,9 @@
 /**
  * @registry-id: borkSyncService
  * @created: 2026-04-06T12:00:00.000Z
- * @last-modified: 2026-07-26T17:50:00.000Z
- * @last-fix: [2026-07-26] Partial sync returns ok=false (ADR-004 all-locations); auto-retry heals failed venues
+ * @last-modified: 2026-09-16T14:55:00.000Z
+ * @last-fix: [2026-09-16] Retry HTTP 400 for master-data (Trivec gateway not ready yet at 06:00 for prior day)
+ *   Prior: [2026-07-26] Partial sync returns ok=false (ADR-004 all-locations); auto-retry heals failed venues
  *   Prior: [2026-07-15] Bork fetch retries + timeout; partial sync ok when ≥1 location succeeds
  *   Prior: [2026-07-11] syncOk requires all credential locations — partial 1/3 no longer reports success
  *   Prior: [2026-07-09] Always materialize snapshots for daily/historical window — decouple from syncOk
@@ -59,8 +60,12 @@ export type BorkSyncJobResult = {
 const BORK_FETCH_TIMEOUT_MS = 10_000
 const BORK_FETCH_MAX_ATTEMPTS = 4
 
-function isRetryableBorkFetchError (status: number, error?: string): boolean {
+function isRetryableBorkFetchError (status: number, error?: string, jobType?: string): boolean {
   if (status === 429 || status >= 500) return true
+  // master-data runs at 06:00 Amsterdam for *yesterday*; the Trivec gateway can
+  // reject with 400 briefly if that venue's business day isn't finalized yet.
+  // The same URL/key succeeds later the same morning, so retry with backoff.
+  if (status === 400 && jobType === 'master-data') return true
   if (status === 0 && error) {
     return /timeout|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|network|aborted/i.test(error)
   }
@@ -234,7 +239,8 @@ function formatV2RebuildMessage (
 async function tryFetchBorkTicketData (
   baseUrl: string,
   apiKey: string,
-  dateStr: string // YYYYMMDD format
+  dateStr: string, // YYYYMMDD format
+  jobType?: string
 ): Promise<{ ok: boolean; status: number; data: unknown; error?: string }> {
   const base = baseUrl.replace(/\/$/, '')
   const url = `${base}/ticket/day.json/${dateStr}?appid=${apiKey}&IncOpen=True&IncInternal=True`
@@ -270,13 +276,13 @@ async function tryFetchBorkTicketData (
 
       const error = `HTTP ${res.status}`
       last = { ok: false, status: res.status, data: null, error }
-      if (!isRetryableBorkFetchError(res.status, error) || attempt === BORK_FETCH_MAX_ATTEMPTS - 1) {
+      if (!isRetryableBorkFetchError(res.status, error, jobType) || attempt === BORK_FETCH_MAX_ATTEMPTS - 1) {
         return last
       }
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
       last = { ok: false, status: 0, data: null, error }
-      if (!isRetryableBorkFetchError(0, error) || attempt === BORK_FETCH_MAX_ATTEMPTS - 1) {
+      if (!isRetryableBorkFetchError(0, error, jobType) || attempt === BORK_FETCH_MAX_ATTEMPTS - 1) {
         return last
       }
     }
@@ -319,7 +325,7 @@ async function syncLocationDates (
     const ymd = borkCompactToYmd(dateStr)
     ticketsByDate[ymd] = ticketsByDate[ymd] ?? 0
 
-    const r = await tryFetchBorkTicketData(baseUrl, apiKey, dateStr)
+    const r = await tryFetchBorkTicketData(baseUrl, apiKey, dateStr, jobType)
 
     if (!r.ok) {
       lastError = r.error || `HTTP ${r.status || '?'}`
