@@ -275,6 +275,69 @@
           </NuxtLink>
         </li>
       </ul>
+      <!-- Daily Menu & Products environment -->
+      <ul v-else-if="activeEnvironment === 'daily-menu-products'" class="space-y-1">
+        <li>
+          <UTooltip v-if="collapsed" text="Overview" :popper="{ placement: 'right' }">
+            <NuxtLink to="/daily-menu-products" :class="navLinkClass(isDmpOverview)">
+              <UIcon name="i-lucide-layout-dashboard" class="size-5 shrink-0" />
+              <span v-if="!collapsed">Overview</span>
+            </NuxtLink>
+          </UTooltip>
+          <NuxtLink v-else to="/daily-menu-products" :class="navLinkClass(isDmpOverview)">
+            <UIcon name="i-lucide-layout-dashboard" class="size-4 shrink-0" />
+            <span>Overview</span>
+          </NuxtLink>
+        </li>
+        <li>
+          <UTooltip v-if="collapsed" text="Product Uploader" :popper="{ placement: 'right' }">
+            <NuxtLink to="/daily-menu-products/product-uploader" :class="navLinkClass(isDmpUploader)">
+              <UIcon name="i-lucide-upload-cloud" class="size-5 shrink-0" />
+              <span v-if="!collapsed">Product Uploader</span>
+            </NuxtLink>
+          </UTooltip>
+          <NuxtLink v-else to="/daily-menu-products/product-uploader" :class="navLinkClass(isDmpUploader)">
+            <UIcon name="i-lucide-upload-cloud" class="size-4 shrink-0" />
+            <span>Product Uploader</span>
+          </NuxtLink>
+        </li>
+        <li>
+          <UTooltip v-if="collapsed" text="Products" :popper="{ placement: 'right' }">
+            <NuxtLink to="/daily-menu-products/products" :class="navLinkClass(isDmpProducts)">
+              <UIcon name="i-lucide-list" class="size-5 shrink-0" />
+              <span v-if="!collapsed">Products</span>
+            </NuxtLink>
+          </UTooltip>
+          <NuxtLink v-else to="/daily-menu-products/products" :class="navLinkClass(isDmpProducts)">
+            <UIcon name="i-lucide-list" class="size-4 shrink-0" />
+            <span>Products</span>
+          </NuxtLink>
+        </li>
+        <li>
+          <UTooltip v-if="collapsed" text="Menu Builder" :popper="{ placement: 'right' }">
+            <NuxtLink to="/daily-menu-products/menu-builder-v2" :class="navLinkClass(isDmpMenuBuilderV2)">
+              <UIcon name="i-lucide-clipboard-list" class="size-5 shrink-0" />
+              <span v-if="!collapsed">Menu Builder</span>
+            </NuxtLink>
+          </UTooltip>
+          <NuxtLink v-else to="/daily-menu-products/menu-builder-v2" :class="navLinkClass(isDmpMenuBuilderV2)">
+            <UIcon name="i-lucide-clipboard-list" class="size-4 shrink-0" />
+            <span>Menu Builder</span>
+          </NuxtLink>
+        </li>
+        <li>
+          <UTooltip v-if="collapsed" text="Menu Builder (old)" :popper="{ placement: 'right' }">
+            <NuxtLink to="/daily-menu-products/menu-builder" :class="navLinkClass(isDmpMenuBuilder)">
+              <UIcon name="i-lucide-archive" class="size-5 shrink-0" />
+              <span v-if="!collapsed">Menu Builder (old)</span>
+            </NuxtLink>
+          </UTooltip>
+          <NuxtLink v-else to="/daily-menu-products/menu-builder" :class="navLinkClass(isDmpMenuBuilder)">
+            <UIcon name="i-lucide-archive" class="size-4 shrink-0" />
+            <span>Menu Builder (old)</span>
+          </NuxtLink>
+        </li>
+      </ul>
       <!-- Daily Notes / other environments -->
       <ul v-else class="space-y-1">
         <li>
@@ -508,6 +571,14 @@ const isProjects = computed(() => route.path === '/notes/projects')
 const isReportsDashboard = computed(() => route.path === '/weekly-reports')
 const isAllReports = computed(() => route.path === '/weekly-reports/all')
 const isStaffOrgList = computed(() => route.path === '/staff-org' || route.path.startsWith('/staff-org/'))
+const dmpPath = computed(() => route.path.replace(/\/$/, '') || '/')
+const isDmpOverview = computed(() => dmpPath.value === '/daily-menu-products')
+const isDmpUploader = computed(() => dmpPath.value === '/daily-menu-products/product-uploader')
+const isDmpProducts = computed(() => dmpPath.value === '/daily-menu-products/products')
+const isDmpMenuBuilderV2 = computed(() => dmpPath.value.startsWith('/daily-menu-products/menu-builder-v2'))
+const isDmpMenuBuilder = computed(
+  () => dmpPath.value.startsWith('/daily-menu-products/menu-builder') && !isDmpMenuBuilderV2.value
+)
 const lastWeekReportHref = computed(() => {
   const range = resolveDailyOpsPeriod('last-week')
   const weekKey = getIsoWeekFromYmd(range.startDate)

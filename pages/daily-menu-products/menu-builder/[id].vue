@@ -18,7 +18,7 @@
         to="/daily-menu-products/menu-builder"
         class="text-sm font-medium text-gray-600 hover:text-gray-900"
       >
-        ← Menu Builder
+        ← Menu Builder (old)
       </NuxtLink>
     </div>
 

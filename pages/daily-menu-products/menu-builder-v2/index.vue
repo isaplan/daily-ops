@@ -7,7 +7,7 @@
     <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
-          <h1 class="text-2xl font-bold text-gray-900 mb-1">Menu Builder V2</h1>
+          <h1 class="text-2xl font-bold text-gray-900 mb-1">Menu Builder</h1>
           <p class="text-gray-600 text-sm">
             Sections and subsections, copy menu for price development, Show on Printed Menu, calculation mode.
           </p>
@@ -22,12 +22,12 @@
         </div>
       </div>
 
-      <NuxtLink to="/daily-menu-products" class="text-sm font-medium text-primary-600 hover:text-primary-700">
-        Import CSV/Excel →
+      <NuxtLink to="/daily-menu-products/product-uploader" class="text-sm font-medium text-primary-600 hover:text-primary-700">
+        Import products (CSV/Excel/PDF) →
       </NuxtLink>
       <span class="text-gray-400 mx-2">|</span>
-      <NuxtLink to="/daily-menu-products/menu-builder" class="text-sm text-gray-600 hover:text-gray-900">
-        V1 Menu Builder
+      <NuxtLink to="/daily-menu-products/menu-builder" class="text-sm text-gray-400 hover:text-gray-600">
+        Old builder
       </NuxtLink>
 
       <div v-if="menus.length > 0" class="mt-6 pt-6 border-t border-gray-200">

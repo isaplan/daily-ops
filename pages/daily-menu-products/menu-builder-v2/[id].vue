@@ -6,7 +6,7 @@
   <div class="w-full max-w-full space-y-6">
     <div class="flex items-center justify-between gap-4">
       <NuxtLink to="/daily-menu-products/menu-builder-v2" class="text-sm font-medium text-gray-600 hover:text-gray-900">
-        ← Menu Builder V2
+        ← Menu Builder
       </NuxtLink>
     </div>
 

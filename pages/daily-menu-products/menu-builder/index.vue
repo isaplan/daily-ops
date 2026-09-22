@@ -15,7 +15,7 @@
     <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div>
-          <h1 class="text-2xl font-bold text-gray-900 mb-1">Menu Builder</h1>
+          <h1 class="text-2xl font-bold text-gray-900 mb-1">Menu Builder (old)</h1>
           <p class="text-gray-600 text-sm">
             Build and organise your drinks and food menu. Use products imported in Daily Menu & Products.
           </p>

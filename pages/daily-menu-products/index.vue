@@ -78,7 +78,7 @@
 
       <!-- Menu Builder Card -->
       <NuxtLink
-        to="/daily-menu-products/menu-builder"
+        to="/daily-menu-products/menu-builder-v2"
         class="group rounded-lg border border-gray-200 bg-white p-6 shadow-sm hover:shadow-md hover:border-primary-300 transition-all"
       >
         <div class="flex items-start justify-between mb-4">
