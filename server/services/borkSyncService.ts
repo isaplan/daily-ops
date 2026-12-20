@@ -28,6 +28,7 @@ import { rebuildBorkSalesAggregationV2 } from './borkRebuildAggregationV2Service
 import { syncProductCatalogFromBorkApi } from './productCatalogService'
 import { resolveBorkAggRebuildSuffix } from '../utils/borkAggVersionSuffix'
 import { addCalendarDaysYmd, calendarYmdInAmsterdam } from '~/utils/dailyOpsBusinessDate'
+import { activeVenueIds } from '~/utils/venues'
 import {
   historicalLookbackDaysForJobType,
   isIntegrationHistoricalJobType,
@@ -389,7 +390,7 @@ async function syncLocationDates (
 
 /** Load Bork credentials: active or legacy rows without isActive:false */
 async function loadBorkCredentials (db: Db): Promise<Document[]> {
-  return db
+  const creds = await db
     .collection('api_credentials')
     .find({
       provider: { $in: ['bork', 'Bork'] },
@@ -397,6 +398,15 @@ async function loadBorkCredentials (db: Db): Promise<Document[]> {
     })
     .sort({ updatedAt: -1, createdAt: -1 })
     .toArray()
+  // Only venues we still operate (utils/venues.ts). Sold venues' keys stop working and would
+  // make every sync "partial" and trigger retries.
+  const mappings = await db.collection('bork_unified_location_mapping').find({}).toArray()
+  const borkToUnified = new Map(mappings.map((m) => [String(m.borkLocationId), String(m.unifiedLocationId)]))
+  const active = new Set(activeVenueIds())
+  return creds.filter((c) => {
+    const unified = borkToUnified.get(String(c.locationId))
+    return unified == null || active.has(unified)
+  })
 }
 
 export async function executeBorkJob (db: Db, jobType: string): Promise<BorkSyncJobResult> {

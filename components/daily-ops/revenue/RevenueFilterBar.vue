@@ -108,9 +108,7 @@
         @change="onLocationChange"
       >
         <option value="all">Alle zaken</option>
-        <option value="69d6cfa63d2adf93b79d1ae7">Van Kinsbergen</option>
-        <option value="69d6cfa63d2adf93b79d1ae6">Bar Bea</option>
-        <option value="69d6cfa73d2adf93b79d1ae8">l'Amour Toujours</option>
+        <option v-for="v in venueOptions" :key="v.locationId" :value="v.locationId">{{ v.name }}</option>
       </select>
     </div>
 
@@ -145,6 +143,8 @@
 </template>
 
 <script setup lang="ts">
+import { activeVenues } from '~/utils/venues'
+const venueOptions = activeVenues()
 import type { DailyOpsRevenueCompareKind, DailyOpsRevenuePeriodId } from '~/types/daily-ops-revenue'
 
 defineProps<{ showExport?: boolean }>()

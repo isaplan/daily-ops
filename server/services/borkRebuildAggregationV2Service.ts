@@ -45,6 +45,7 @@ import {
   placePaid,
 } from '../utils/bork/borkOrderPlacement'
 import { amsterdamOpenRegisterBusinessDateYmd, calendarYmdInAmsterdam } from '~/utils/dailyOpsBusinessDate'
+import { isVenueActiveOn, venueById } from '~/utils/venues'
 
 /** Stable id for one Bork order across overlapping `bork_raw_data` sync dumps (ADR-018). */
 function borkOrderDedupeKey(
@@ -322,7 +323,9 @@ export async function rebuildBorkSalesAggregationV2(
   for (const l of locMappings) {
     const lid = String(l.unifiedLocationId)
     const present = availableDumps.get(lid) ?? new Set<string>()
+    const venue = venueById(lid)
     for (const bd of businessDays) {
+      if (venue && !isVenueActiveOn(venue, bd)) continue // sold venue: leave archived rows alone
       if (isBusinessDayCovered(bd, present, todayCalendar)) coveredPairs.add(`${lid}:${bd}`)
       else result.skippedDays.push(`${l.unifiedLocationName ?? lid} ${bd}`)
     }

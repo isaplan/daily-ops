@@ -1,3 +1,5 @@
+import { activeVenues } from '~/utils/venues'
+
 import type { DailyOpsProfitIntervalKey } from '~/types/daily-ops-dashboard'
 
 export const DAILY_OPS_PROFIT_INTERVALS: {
@@ -29,11 +31,7 @@ export const DAILY_OPS_PROFIT_VENUE_LOCATIONS: {
   locationId: string
   label: string
   short: string
-}[] = [
-  { locationId: '69d6cfa63d2adf93b79d1ae7', label: 'Van Kinsbergen', short: 'VKB' },
-  { locationId: '69d6cfa63d2adf93b79d1ae6', label: 'Bar Bea', short: 'BEA' },
-  { locationId: '69d6cfa73d2adf93b79d1ae8', label: "l'Amour Toujours", short: 'LAT' },
-]
+}[] = activeVenues().map((v) => ({ locationId: v.locationId, label: v.name, short: v.short }))
 
 export const DAILY_OPS_PROFIT_TABLE_LOCATIONS: {
   locationId: string | null

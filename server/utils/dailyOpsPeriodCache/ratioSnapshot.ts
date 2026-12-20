@@ -16,6 +16,7 @@
  */
 
 import type { Db } from 'mongodb'
+import { VENUES } from '~/utils/venues'
 import type { RatioSnapshot } from '~/types/daily-ops-period-cache'
 import type { BreakEvenVenueKey, BreakEvenVenueSlice } from '~/types/break-even'
 import { ACCOUNTING_PNL_LOCATION_ID_TO_VENUE } from '~/utils/accountingPnlData'
@@ -148,12 +149,8 @@ export async function loadRatioSnapshotForDay (
   }
 }
 
-const LOCATION_IDS = [
-  '69d6cfa63d2adf93b79d1ae7',
-  '69d6cfa63d2adf93b79d1ae6',
-  '69d6cfa73d2adf93b79d1ae8',
-  'all',
-] as const
+/** All registered venues (sealed finance months may predate a sale) + combined. */
+const LOCATION_IDS = [...VENUES.map((v) => v.locationId), 'all'] as const
 
 /**
  * Mark month period-cache nodes finance_sealed and set netProfit = Finance result.
