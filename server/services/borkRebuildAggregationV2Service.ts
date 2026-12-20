@@ -3,7 +3,10 @@
  * @created: 2026-04-14T18:00:00.000Z
  * @last-modified: 2026-07-28T16:00:00.000Z
  * @description: V2 Bork aggregates — writes bork_business_days, bork_sales_by_day, bork_sales_by_hour, bork_sales_by_table, bork_sales_by_worker, bork_sales_by_guest_account, bork_sales_by_product (+ version suffix). Every revenue rollup now emits total_revenue (inc VAT, back-compat), total_revenue_ex_vat, total_revenue_inc_vat, total_vat extracted from raw line TotalEx/TotalInc.
- * @last-fix: [2026-07-28] Dedupe orders across overlapping bork_raw_data dumps (newest raw wins) — fixes ~€600 night orderTime inflation
+ * @last-fix: [2026-12-20] Rewrite only fully-covered (location, business day) pairs — was wiping day-before-start and refilling night hours only (0–3 h gaps);
+ *   paid hour/day from ticket close (ActualDate+Time), not order date; internal (Eigen Verbruik) tickets excluded from revenue;
+ *   reads only the dumps it needs instead of all of bork_raw_data.
+ *   Prior: [2026-07-28] Dedupe orders across overlapping bork_raw_data dumps (newest raw wins) — fixes ~€600 night orderTime inflation
  *   Prior: [2026-07-17] Upsert learned venue tables catalog from table rollups
  *   Prior: [2026-06-06] Add includeOpenTickets param: for today (realtime), include open/unsettled tickets; for historical (yesterday+), skip as before.
  *
@@ -13,7 +16,7 @@
  *   - One pass over bork_raw_data rebuilds all 7 collections.
  *   - Raw dumps overlap (same Order.Key in multiple sync docs) — sort date desc + skip seen order keys (ADR-018).
  *   - VAT extraction delegated to server/utils/borkVatCalculation.ts (single source of truth).
- *   - Business day = 08:00 Amsterdam → 07:59:59 next ISO day (see calendarToBusinessDay). Client reads use ADR-010 SSOT.
+ *   - Business day = 08:00 Amsterdam → 07:59:59 next ISO day (see utils/bork/borkOrderPlacement.ts). Client reads use ADR-010 SSOT.
  *
  * @adr-ref: ADR-010, ADR-018
  *
@@ -33,56 +36,15 @@ import type { Db, Document } from 'mongodb'
 import { extractLineRevenue, resetBorkVatDebugSampler } from '../utils/borkVatCalculation'
 import { upsertKnownVenueTables } from '../utils/dailyOpsVenueTables/upsertKnownTables'
 import { normalizeLocationId } from '../utils/dailyOpsVenueTables/collection'
-
-function borkDateToISO(borkDate: number): string {
-  const s = String(borkDate).padStart(8, '0')
-  const year = s.slice(0, 4)
-  const month = s.slice(4, 6)
-  const day = s.slice(6, 8)
-  return `${year}-${month}-${day}`
-}
-
-function parseHour(timeStr: string | undefined): number | null {
-  if (!timeStr) return null
-  const match = timeStr.match(/^(\d{1,2}):/)
-  if (!match) return null
-  const rawHour = match[1]
-  if (rawHour == null) return null
-  const hour = parseInt(rawHour, 10)
-  return hour >= 0 && hour <= 23 ? hour : null
-}
-
-function extractHour(timeStr: string | undefined): number {
-  return parseHour(timeStr) ?? 0
-}
-
-function addCalendarDaysISO(dateStr: string, deltaDays: number): string {
-  const [y = 0, m = 1, d = 1] = dateStr.split('-').map(Number)
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays))
-  const yy = dt.getUTCFullYear()
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0')
-  const dd = String(dt.getUTCDate()).padStart(2, '0')
-  return `${yy}-${mm}-${dd}`
-}
-
-function calendarToBusinessDay(
-  calendarDateStr: string,
-  calendarHour: number
-): { businessDate: string; businessHour: number } {
-  if (calendarHour >= 8 && calendarHour <= 23) {
-    return { businessDate: calendarDateStr, businessHour: calendarHour - 8 }
-  }
-  return {
-    businessDate: addCalendarDaysISO(calendarDateStr, -1),
-    businessHour: calendarHour + 16,
-  }
-}
-
-function isBorkTicketOpenUnsettled(ticket: { ActualDate?: number | string } | null | undefined): boolean {
-  if (!ticket || typeof ticket !== 'object') return false
-  const ad = ticket.ActualDate
-  return ad === 10101 || ad === '10101'
-}
+import {
+  addDaysYmd,
+  isBorkTicketInternal,
+  isBorkTicketOpen,
+  isBusinessDayCovered,
+  placeOrdered,
+  placePaid,
+} from '../utils/bork/borkOrderPlacement'
+import { amsterdamOpenRegisterBusinessDateYmd, calendarYmdInAmsterdam } from '~/utils/dailyOpsBusinessDate'
 
 /** Stable id for one Bork order across overlapping `bork_raw_data` sync dumps (ADR-018). */
 function borkOrderDedupeKey(
@@ -113,6 +75,8 @@ type CanonicalBorkOrder = {
   unifiedLocationName: string
   ticket: Record<string, unknown>
   order: Record<string, unknown>
+  paid: NonNullable<ReturnType<typeof placePaid>>
+  ordered: ReturnType<typeof placeOrdered>
 }
 
 type ProductRollup = {
@@ -181,6 +145,12 @@ export type RebuildBorkAggV2Result = {
   orderWorkers: number
   guestAccounts: number
   productLines: number
+  /** Business days rewritten (all dumps present). */
+  coveredDays: number
+  /** Business days left untouched because a dump was missing. */
+  skippedDays: string[]
+  /** Ex-VAT staff consumption excluded from revenue. */
+  internalExVat: number
 }
 
 function sortByRevenueDesc<T extends { total_revenue?: number; revenue?: number }>(arr: T[]): T[] {
@@ -188,8 +158,12 @@ function sortByRevenueDesc<T extends { total_revenue?: number; revenue?: number 
 }
 
 /**
- * Rebuild V2 collections from bork_raw_data for order.Date in [startDate, endDate] (calendar).
- * Clears V2 rows whose business_date falls in the implied business-day window (start−1 day .. end inclusive).
+ * Rebuild V2 collections for register business days [startDate, endDate].
+ *
+ * Reads only the raw dumps those days depend on (calendar start−1 … end+1), dedupes orders across
+ * dumps (newest wins, ADR-018), places each order on its business day by ticket close time, and
+ * rewrites exactly the (location, business day) pairs whose dumps are all present. Pairs with a
+ * missing dump keep their existing rows.
  */
 export async function rebuildBorkSalesAggregationV2(
   db: Db,
@@ -208,12 +182,12 @@ export async function rebuildBorkSalesAggregationV2(
     orderWorkers: 0,
     guestAccounts: 0,
     productLines: 0,
+    coveredDays: 0,
+    skippedDays: [],
+    internalExVat: 0,
   }
-
-  const [startYear = 0, startMonth = 1, startDay = 1] = startDate.split('-').map(Number)
-  const [endYear = 0, endMonth = 1, endDay = 1] = endDate.split('-').map(Number)
-  const startBorkDate = startYear * 10000 + startMonth * 100 + startDay
-  const endBorkDate = endYear * 10000 + endMonth * 100 + endDay
+  const openRegisterDay = amsterdamOpenRegisterBusinessDateYmd()
+  const todayCalendar = calendarYmdInAmsterdam(new Date())
 
   const locMappings = await db.collection('bork_unified_location_mapping').find({}).toArray()
   const locMap = new Map(
@@ -244,8 +218,20 @@ export async function rebuildBorkSalesAggregationV2(
   const byGuestMap = new Map<string, Document>()
   const byProductMap = new Map<string, Document>()
 
-  // No Mongo sort — newest dump wins via in-memory map (ADR-018). Overlapping syncs must not double-count.
-  const cursor = db.collection('bork_raw_data').find({ endpoint: 'bork_daily' }).batchSize(32)
+  const businessDays: string[] = []
+  for (let d = startDate; d <= endDate; d = addDaysYmd(d, 1)) businessDays.push(d)
+  const dumpDates: string[] = []
+  for (let d = addDaysYmd(startDate, -1); d <= addDaysYmd(endDate, 1); d = addDaysYmd(d, 1)) dumpDates.push(d)
+  const dumpKeys = locMappings.flatMap((l) =>
+    dumpDates.map((d) => `${String(l.borkLocationId)}:bork_daily:${d.replace(/-/g, '')}`),
+  )
+  const availableDumps = new Map<string, Set<string>>() // unifiedLocationId → calendar dates present
+
+  // Newest dump wins via in-memory map (ADR-018). Overlapping syncs must not double-count.
+  const cursor = db
+    .collection('bork_raw_data')
+    .find({ endpoint: 'bork_daily', syncDedupKey: { $in: dumpKeys } })
+    .batchSize(8)
   const canonicalOrders = new Map<string, CanonicalBorkOrder>()
 
   const ensureDayRollup = (
@@ -288,45 +274,41 @@ export async function rebuildBorkSalesAggregationV2(
 
       const unifiedLocationId = locMapping.unifiedId
       const unifiedLocationName = locMapping.name
+      const dumpYmdCompact = String(rawDoc.syncDedupKey ?? '').split(':').pop() ?? ''
+      if (/^\d{8}$/.test(dumpYmdCompact)) {
+        const ymd = `${dumpYmdCompact.slice(0, 4)}-${dumpYmdCompact.slice(4, 6)}-${dumpYmdCompact.slice(6, 8)}`
+        const k = String(unifiedLocationId)
+        if (!availableDumps.has(k)) availableDumps.set(k, new Set())
+        availableDumps.get(k)!.add(ymd)
+      }
       const rawAt = rawDocTimeMs(rawDoc)
       const tickets = Array.isArray(rawDoc.rawApiResponse) ? rawDoc.rawApiResponse : [rawDoc.rawApiResponse]
 
       for (const ticket of tickets) {
         if (!ticket || typeof ticket !== 'object') continue
-
-        const isOpen = isBorkTicketOpenUnsettled(ticket)
-        if (isOpen && !includeOpenTickets) continue
-
-        const orders = Array.isArray((ticket as { Orders?: unknown[] }).Orders)
-          ? (ticket as { Orders: unknown[] }).Orders
-          : []
+        const t = ticket as Record<string, unknown>
+        const orders = Array.isArray(t.Orders) ? (t.Orders as unknown[]) : []
 
         for (const order of orders) {
           if (!order || typeof order !== 'object') continue
+          const o = order as Record<string, unknown>
+          const paid = placePaid(t, o)
+          if (!paid) continue
+          if (paid.businessDate < startDate || paid.businessDate > endDate) continue
+          // Open tickets only count for the open register day (live view); closed days use settled tickets.
+          if (isBorkTicketOpen(t) && !(includeOpenTickets && paid.businessDate === openRegisterDay)) continue
 
-          const orderDate = String(
-            (order as { Date?: unknown; ActualDate?: unknown }).Date ||
-              (order as { ActualDate?: unknown }).ActualDate ||
-              '',
-          ).padStart(8, '0')
-          if (!orderDate || orderDate === '00000000') continue
-
-          const orderBorkDate = parseInt(orderDate, 10)
-          if (orderBorkDate < startBorkDate || orderBorkDate > endBorkDate) continue
-
-          const dedupeKey = borkOrderDedupeKey(
-            String(unifiedLocationId),
-            ticket as { Key?: unknown; TicketNr?: unknown },
-            order as { Key?: unknown; Date?: unknown; Time?: unknown; TableNr?: unknown },
-          )
+          const dedupeKey = borkOrderDedupeKey(String(unifiedLocationId), t, o)
           const prev = canonicalOrders.get(dedupeKey)
           if (prev && prev.rawAt >= rawAt) continue
           canonicalOrders.set(dedupeKey, {
             rawAt,
             unifiedLocationId,
             unifiedLocationName,
-            ticket: ticket as Record<string, unknown>,
-            order: order as Record<string, unknown>,
+            ticket: t,
+            order: o,
+            paid,
+            ordered: placeOrdered(o),
           })
         }
       }
@@ -335,25 +317,35 @@ export async function rebuildBorkSalesAggregationV2(
     await cursor.close()
   }
 
-  for (const { unifiedLocationId, unifiedLocationName, ticket, order } of canonicalOrders.values()) {
-        const calendarHour = extractHour(ticket.Time as string)
+  // Which (location, business day) pairs we may rewrite.
+  const coveredPairs = new Set<string>()
+  for (const l of locMappings) {
+    const lid = String(l.unifiedLocationId)
+    const present = availableDumps.get(lid) ?? new Set<string>()
+    for (const bd of businessDays) {
+      if (isBusinessDayCovered(bd, present, todayCalendar)) coveredPairs.add(`${lid}:${bd}`)
+      else result.skippedDays.push(`${l.unifiedLocationName ?? lid} ${bd}`)
+    }
+  }
+  result.coveredDays = coveredPairs.size
+
+  for (const { unifiedLocationId, unifiedLocationName, ticket, order, paid, ordered } of canonicalOrders.values()) {
+        if (!coveredPairs.has(`${String(unifiedLocationId)}:${paid.businessDate}`)) continue
+        if (isBorkTicketInternal(ticket)) {
+          for (const line of Array.isArray(order.Lines) ? order.Lines : []) result.internalExVat += extractLineRevenue(line).ex
+          continue
+        }
+        const calendarHour = paid.calendarHour
         const borkWorkerName = (ticket as { UserName?: string }).UserName || 'Unknown'
         const userMapping =
           userMap.get(borkWorkerName) || userMap.get((ticket as { UserId?: string }).UserId)
         const unifiedWorkerId = String(userMapping?.unifiedId || 'unknown')
         const unifiedWorkerName = userMapping?.name || borkWorkerName
 
-          const orderDate = String(order.Date || order.ActualDate || '').padStart(8, '0')
-          if (!orderDate || orderDate === '00000000') continue
-
-          const orderBorkDate = parseInt(orderDate, 10)
-          if (orderBorkDate < startBorkDate || orderBorkDate > endBorkDate) continue
-
-          const isoDate = borkDateToISO(orderBorkDate)
-          const { businessDate, businessHour } = calendarToBusinessDay(isoDate, calendarHour)
-          const orderCalendarHour = parseHour((order as { Time?: string }).Time)
-          const orderBusiness =
-            orderCalendarHour == null ? null : calendarToBusinessDay(isoDate, orderCalendarHour)
+          const isoDate = paid.calendarDate
+          const { businessDate, businessHour } = paid
+          const orderCalendarHour = ordered?.calendarHour ?? null
+          const orderBusiness = ordered
           const borkOrderWorkerName =
             String((order as { UserName?: string }).UserName ?? '').trim() || borkWorkerName
           const orderUserMapping =
@@ -428,7 +420,7 @@ export async function rebuildBorkSalesAggregationV2(
                   locationName: unifiedLocationName,
                   business_date: orderBusiness.businessDate,
                   business_hour: orderBusiness.businessHour,
-                  calendar_date: isoDate,
+                  calendar_date: orderBusiness.calendarDate,
                   calendar_hour: orderCalendarHour,
                   total_revenue: 0,
                   total_revenue_ex_vat: 0,
@@ -463,7 +455,7 @@ export async function rebuildBorkSalesAggregationV2(
                 byOrderWorkerMap.set(orderWorkerKey, {
                   schema_version: 2,
                   time_basis: 'order',
-                  date: isoDate,
+                  date: orderBusiness.calendarDate,
                   hour: orderCalendarHour,
                   business_date: orderBusiness.businessDate,
                   business_hour: orderBusiness.businessHour,
@@ -729,9 +721,6 @@ export async function rebuildBorkSalesAggregationV2(
           }
   }
 
-  const clearStartBusiness = addCalendarDaysISO(startDate, -1)
-  const clearEndBusiness = endDate
-
   const hourDocs: Document[] = Array.from(byHourMap.values()).map((doc) => ({
     ...doc,
     products: Array.from((doc.products as Map<string, ProductRollup>).values()),
@@ -809,10 +798,24 @@ export async function rebuildBorkSalesAggregationV2(
   }))
   const productDocs = Array.from(byProductMap.values())
 
-  const clearFilter = { business_date: { $gte: clearStartBusiness, $lte: clearEndBusiness } }
+  if (coveredPairs.size === 0) return result
+  // Clear exactly the covered pairs. locationId is stored as the mapping's unified id (ObjectId or string).
+  const clearByLocation = new Map<string, { locationId: unknown; dates: string[] }>()
+  for (const l of locMappings) {
+    const lid = String(l.unifiedLocationId)
+    const dates = businessDays.filter((bd) => coveredPairs.has(`${lid}:${bd}`))
+    if (dates.length > 0) clearByLocation.set(lid, { locationId: l.unifiedLocationId, dates })
+  }
+  const clearFilter = {
+    $or: [...clearByLocation.values()].map(({ locationId, dates }) => ({
+      locationId,
+      business_date: { $in: dates },
+    })),
+  }
 
   console.log(
-    `[rebuildBorkSalesAggregationV2] Clearing V2 collections for business_date ${clearStartBusiness}..${clearEndBusiness}...`
+    `[rebuildBorkSalesAggregationV2] Rewriting ${coveredPairs.size} location-day(s) ${startDate}..${endDate}` +
+      (result.skippedDays.length ? `; skipped (missing dump): ${result.skippedDays.join(', ')}` : ''),
   )
   await Promise.all([
     db.collection(hoursCollection).deleteMany(clearFilter),
