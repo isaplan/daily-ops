@@ -1,9 +1,9 @@
 /**
  * @registry-id: useDailyOpsRevenueMetrics
  * @created: 2026-06-08T00:00:00.000Z
- * @last-modified: 2026-07-02T00:00:00.000Z
+ * @last-modified: 2026-12-01T15:25:00.000Z
  * @description: Revenue page metrics — read-cache via /api/daily-ops/revenue/*
- * @last-fix: [2026-07-02] ADR-013 read-cache metadata
+ * @last-fix: [2026-12-01] Overview timeseries uses nav Day/Week/Month gran
  * @adr-ref: ADR-004, ADR-010, ADR-013
  * @data-source: read-cache
  * @read-cache-json: revenue-summary, revenue-timeseries, revenue-* (via GET /api/daily-ops/revenue/*)
@@ -124,10 +124,11 @@ export function useDailyOpsRevenueMetrics() {
     'locations',
     '/api/daily-ops/revenue/locations',
   )
+  /** Overview chart — respects nav Day/Week/Month (do not force day). */
   const dailyTimeseriesSlice = useRevenueSlice<DailyOpsRevenueTimeseriesDto>(
-    'timeseries-day',
+    () => `timeseries-overview-${gran.value}`,
     '/api/daily-ops/revenue/timeseries',
-    () => ({ granularity: 'day' }),
+    () => ({ granularity: gran.value }),
   )
 
   const timeseriesSlice = useLazyRevenueSlice<DailyOpsRevenueTimeseriesDto>(

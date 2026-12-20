@@ -1,17 +1,52 @@
 <template>
   <div class="space-y-4">
-    <div class="flex justify-end">
-      <UButton
-        size="sm"
-        variant="outline"
-        color="neutral"
-        icon="i-lucide-file-down"
-        :loading="printingPdf"
-        :disabled="printingPdf"
-        @click="exportPdf"
-      >
-        Download PDF
-      </UButton>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-1 rounded-md bg-gray-100 p-0.5">
+        <button
+          type="button"
+          class="rounded px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide"
+          :class="planScope === 'all'
+            ? 'bg-white text-gray-900 shadow-sm'
+            : 'text-gray-600 hover:text-gray-900'"
+          @click="planScope = 'all'"
+        >
+          All
+        </button>
+        <button
+          type="button"
+          class="rounded px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide"
+          :class="planScope === 'ft'
+            ? 'bg-white text-gray-900 shadow-sm'
+            : 'text-gray-600 hover:text-gray-900'"
+          @click="planScope = 'ft'"
+        >
+          FT only
+        </button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton
+          size="sm"
+          variant="outline"
+          color="neutral"
+          icon="i-lucide-image"
+          :loading="exportingKind === 'png'"
+          :disabled="exportingKind != null"
+          @click="exportPng"
+        >
+          Download PNG
+        </UButton>
+        <UButton
+          size="sm"
+          variant="outline"
+          color="neutral"
+          icon="i-lucide-file-down"
+          :loading="exportingKind === 'pdf'"
+          :disabled="exportingKind != null"
+          @click="exportPdf"
+        >
+          Download PDF
+        </UButton>
+      </div>
     </div>
 
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_240px]">
@@ -24,15 +59,25 @@
             :open-hours="summary.openHours"
             :assigned-hours="summary.assignedHours"
             :labor-cost="summary.laborCost"
+            :labor-cost-ft="summary.laborCostFt"
+            :labor-cost-pt="summary.laborCostPt"
+            :labor-cost-zzp="summary.laborCostZzp"
             :headcount="summary.headcount"
-            :under-min-count="summary.underMinCount"
-            :over-max-count="summary.overMaxCount"
             :productivity="productivity"
+            :ft-only="planScope === 'ft'"
+            :month-plan="venueMonthPlan"
           />
         </div>
 
         <div class="staff-org-print-board overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table class="min-w-full border-collapse text-sm">
+          <table class="w-full min-w-[72rem] table-fixed border-collapse text-sm">
+            <colgroup>
+              <col class="w-[8.5rem]">
+              <col
+                v-for="d in dayLabels"
+                :key="`col-${d}`"
+              >
+            </colgroup>
             <thead>
               <tr class="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                 <th class="px-3 py-2 font-medium">
@@ -47,8 +92,44 @@
                 </th>
               </tr>
               <tr class="border-b border-gray-100 bg-gray-50/80 text-[10px] text-gray-600">
-                <th class="px-3 py-1.5 font-medium text-gray-500">
-                  Day plan
+                <th class="px-3 py-1.5 align-top font-medium text-gray-500">
+                  <div class="space-y-0.5 tabular-nums">
+                    <p class="uppercase tracking-wide text-gray-400">Week plan</p>
+                    <p>
+                      Rev.Est €{{ formatEur(weekPlan.estRevenue) }}
+                    </p>
+                    <p :class="weekPlan.prodBelowMin ? 'font-semibold text-red-600' : 'text-gray-600'">
+                      Prod/hr
+                      <template v-if="weekPlan.productivityPerHour != null">
+                        €{{ formatEur(weekPlan.productivityPerHour) }}/u
+                      </template>
+                      <template v-else>—</template>
+                    </p>
+                    <p :class="weekPlan.laborCostPctClass">
+                      Cost €{{ formatEur(weekPlan.laborCostTotal) }}
+                      <template v-if="weekPlan.laborCostPct != null">
+                        · {{ weekPlan.laborCostPct.toFixed(1) }}%
+                      </template>
+                    </p>
+                    <p>
+                      FT {{ weekPlan.ftHours.toFixed(1) }}u
+                      <span class="text-gray-500">· €{{ formatEur(weekPlan.laborCostFt) }}</span>
+                    </p>
+                    <template v-if="planScope === 'all'">
+                      <p>
+                        PT {{ weekPlan.ptHours.toFixed(1) }}u
+                        <span class="text-gray-500">· €{{ formatEur(weekPlan.laborCostPt) }}</span>
+                      </p>
+                      <p>
+                        Afwas {{ weekPlan.afwasHours.toFixed(1) }}u
+                        <span class="text-gray-500">· €{{ formatEur(weekPlan.laborCostAfwas) }}</span>
+                      </p>
+                      <p>
+                        ZZP {{ weekPlan.zzpHours.toFixed(1) }}u
+                        <span class="text-gray-500">· €{{ formatEur(weekPlan.laborCostZzp) }}</span>
+                      </p>
+                    </template>
+                  </div>
                 </th>
                 <th
                   v-for="weekday in weekdays"
@@ -57,12 +138,45 @@
                 >
                   <div class="space-y-0.5 tabular-nums">
                     <p>
-                      Est €{{ formatEur(dayPlan(weekday).estRevenue) }}
+                      Rev.Est €{{ formatEur(dayPlan(weekday).estRevenue) }}
                       <span class="text-gray-400">({{ (dayPlan(weekday).share * 100).toFixed(0) }}%)</span>
                     </p>
-                    <p>FT {{ dayPlan(weekday).ftHours.toFixed(1) }}u</p>
-                    <p :class="dayPlan(weekday).leftoverHours > 0.2 ? 'text-amber-700' : 'text-gray-500'">
-                      PT/ZZP {{ dayPlan(weekday).leftoverHours.toFixed(1) }}u
+                    <p :class="dayPlan(weekday).prodBelowMin ? 'font-semibold text-red-600' : 'text-gray-600'">
+                      Prod/hr
+                      <template v-if="dayPlan(weekday).productivityPerHour != null">
+                        €{{ formatEur(dayPlan(weekday).productivityPerHour!) }}/u
+                      </template>
+                      <template v-else>—</template>
+                    </p>
+                    <p :class="dayPlan(weekday).laborCostPctClass">
+                      Cost €{{ formatEur(dayPlan(weekday).laborCostTotal) }}
+                      <template v-if="dayPlan(weekday).laborCostPct != null">
+                        · {{ dayPlan(weekday).laborCostPct!.toFixed(1) }}%
+                      </template>
+                    </p>
+                    <p>
+                      FT {{ dayPlan(weekday).ftHours.toFixed(1) }}u
+                      <span class="text-gray-500">· €{{ formatEur(dayPlan(weekday).laborCostFt) }}</span>
+                    </p>
+                    <template v-if="planScope === 'all'">
+                      <p>
+                        PT {{ dayPlan(weekday).ptHours.toFixed(1) }}u
+                        <span class="text-gray-500">· €{{ formatEur(dayPlan(weekday).laborCostPt) }}</span>
+                      </p>
+                      <p>
+                        Afwas {{ dayPlan(weekday).afwasHours.toFixed(1) }}u
+                        <span class="text-gray-500">· €{{ formatEur(dayPlan(weekday).laborCostAfwas) }}</span>
+                      </p>
+                      <p>
+                        ZZP {{ dayPlan(weekday).zzpHours.toFixed(1) }}u
+                        <span class="text-gray-500">· €{{ formatEur(dayPlan(weekday).laborCostZzp) }}</span>
+                      </p>
+                    </template>
+                    <p
+                      v-if="dayPlan(weekday).leftoverHours > 0.2"
+                      class="text-amber-700"
+                    >
+                      Gap {{ dayPlan(weekday).leftoverHours.toFixed(1) }}u
                     </p>
                   </div>
                 </th>
@@ -223,6 +337,7 @@
                     editable-desired-days
                     :placed-days="0"
                     @update:desired-days="onDesiredDays"
+                    @update:management-hours="onManagementHours"
                   />
                 </div>
               </div>
@@ -239,6 +354,7 @@
                     editable-desired-days
                     :placed-days="daysPlaced(m.memberId)"
                     @update:desired-days="onDesiredDays"
+                    @update:management-hours="onManagementHours"
                   />
                 </div>
               </div>
@@ -255,6 +371,7 @@
                     editable-desired-days
                     :placed-days="daysPlaced(m.memberId)"
                     @update:desired-days="onDesiredDays"
+                    @update:management-hours="onManagementHours"
                   />
                 </div>
               </div>
@@ -324,26 +441,34 @@
 /**
  * @registry-id: StaffOrgBoard
  * @created: 2026-07-22T18:00:00.000Z
- * @last-modified: 2026-08-13T15:05:00.000Z
- * @description: Team × Mon–Sun board — Keuken/Bar/Bediening rows (day+evening combined)
- * @last-fix: [2026-08-13] PDF: full Sunday column + hide overflow scrollbars
+ * @last-modified: 2026-12-01T16:50:00.000Z
+ * @description: Team × Mon–Sun board — Afwas/Keuken/Bar/Bediening rows
+ * @last-fix: [2026-12-01] PNG page = PDF margins + same JPEG frame
  * @adr-ref: ADR-016
  */
 
 import type {
   StaffOrgAssignment,
   StaffOrgCellMetrics,
+  StaffOrgLocationDayPhases,
   StaffOrgLocationTargets,
   StaffOrgPlacement,
   StaffOrgRosterMember,
   StaffOrgSlot,
   StaffOrgSlotHours,
   StaffOrgTeam,
+  StaffOrgVenueMonthPlan,
   StaffOrgWeekday,
 } from '~/types/staff-org'
 import { applyPlannerDayNameDefaults, rebalanceContractHours, suggestedDaysForMember } from '~/utils/staffOrg/contractHours'
+import { phaseDayTotalFor } from '~/utils/staffOrg/dayPhases'
 import { buildProductivityView, weeklyRevenueFromMonthly } from '~/utils/staffOrg/productivity'
+import {
+  DEFAULT_LABOR_PCT_BAD_MIN,
+  DEFAULT_LABOR_PCT_GREAT_MAX,
+} from '~/utils/staffOrg/locationTargets'
 import { classifyStaffContractType } from '~/utils/dailyOpsStaffContractBuckets'
+import { isContractFtMember } from '~/utils/staffOrg/contractLabor'
 import {
   createNeedInstanceId,
   isNeedInstanceId,
@@ -369,19 +494,29 @@ const props = defineProps<{
   placements: StaffOrgPlacement[]
   metrics: StaffOrgCellMetrics[]
   slotHours: StaffOrgSlotHours[]
+  /** Hours planning — Afwas available/needed u/day from kind=afwas. */
+  dayPhases?: StaffOrgLocationDayPhases[]
   locationTargets: StaffOrgLocationTargets[]
   inactiveMemberIds: string[]
   /** Permanently hidden — excluded from Not active list. */
   hiddenMemberIds?: string[]
   weekdayShares?: StaffOrgWeekdayShareRow[]
+  /** Period plans — metrics bar shows selected months as roster period. */
+  monthPlans?: StaffOrgVenueMonthPlan[]
   /** PDF header — scenario name */
   printTitle?: string
   /** PDF header — venue short label */
   locationLabel?: string
 }>()
 
+const venueMonthPlan = computed(() =>
+  (props.monthPlans ?? []).find((p) => p.locationId === props.locationId) ?? null,
+)
+
 const pdfRoot = ref<HTMLElement | null>(null)
-const printingPdf = ref(false)
+const exportingKind = ref<'pdf' | 'png' | null>(null)
+/** Day/week plan + metrics: all labor buckets vs FT contract only. */
+const planScope = ref<'all' | 'ft'>('all')
 const toast = useToast()
 
 /** Min width so Ma–Zo columns fit without horizontal scroll. */
@@ -389,7 +524,8 @@ const PDF_EXPORT_MIN_WIDTH_PX = 1500
 
 const pdfHeading = computed(() => {
   const parts = [props.printTitle?.trim(), props.locationLabel?.trim()].filter(Boolean)
-  return parts.length ? parts.join(' · ') : 'Staff Org roster'
+  const base = parts.length ? parts.join(' · ') : 'Staff Org roster'
+  return planScope.value === 'ft' ? `${base} · FT only` : base
 })
 
 function safePdfFilename (label: string): string {
@@ -397,17 +533,21 @@ function safePdfFilename (label: string): string {
   return `${base}_roster`
 }
 
-async function exportPdf (): Promise<void> {
-  if (!pdfRoot.value || printingPdf.value || !import.meta.client) return
-  toast.add({
-    title: 'Creating your PDF.',
-    icon: 'i-lucide-file-down',
-    color: 'primary',
-    duration: 4000,
-  })
-  printingPdf.value = true
+type RosterCapture = {
+  dataUrl: string
+  widthPx: number
+  heightPx: number
+  cleanup: () => void
+}
 
+/** Snapshot metrics + board (period / labor / rev cards included via pdfRoot). */
+async function captureRosterImage (format: 'jpeg' | 'png'): Promise<RosterCapture> {
   const root = pdfRoot.value
+  if (!root) throw new Error('Roster root missing.')
+
+  await nextTick()
+  await new Promise<void>((r) => requestAnimationFrame(() => r()))
+
   const heading = document.createElement('h1')
   heading.dataset.pdfTempHeading = '1'
   heading.style.cssText = 'margin:0 0 12px;font-size:20px;font-weight:700;color:#111827;font-family:system-ui,sans-serif'
@@ -419,7 +559,6 @@ async function exportPdf (): Promise<void> {
   const prevMaxWidth = root.style.maxWidth
   const prevOverflow = root.style.overflow
 
-  // Kill scrollbars / clipping so Sunday + full cells are in the shot
   const expandBackups: Array<{
     el: HTMLElement
     maxHeight: string
@@ -448,7 +587,6 @@ async function exportPdf (): Promise<void> {
     el.style.overflowY = 'visible'
   }
 
-  // Wide enough for full week table (measure after overflow expand)
   root.style.minWidth = `${PDF_EXPORT_MIN_WIDTH_PX}px`
   root.style.maxWidth = 'none'
   root.style.width = `${PDF_EXPORT_MIN_WIDTH_PX}px`
@@ -471,47 +609,136 @@ async function exportPdf (): Promise<void> {
   await nextTick()
   await new Promise<void>((r) => requestAnimationFrame(() => r()))
 
-  try {
-    const { toJpeg } = await import('html-to-image')
-    const { jsPDF } = await import('jspdf')
+  const heightPx = Math.ceil(Math.max(root.scrollHeight, root.offsetHeight))
+  if (heightPx < 40) {
+    throw new Error('Export content height is empty — wait for the page to finish loading.')
+  }
 
-    const heightPx = Math.ceil(Math.max(root.scrollHeight, root.offsetHeight))
-    if (heightPx < 40) {
-      throw new Error('PDF content height is empty — wait for the page to finish loading.')
+  // Always rasterize with toJpeg — same path as the working PDF export.
+  // Separate toPng() often differs (CSS/canvas); PNG = convert that JPEG.
+  const { toJpeg } = await import('html-to-image')
+  const jpegUrl = await toJpeg(root, {
+    quality: 0.98,
+    pixelRatio: 2,
+    backgroundColor: '#ffffff',
+    cacheBust: true,
+    width: widthPx,
+    height: heightPx,
+    style: {
+      transform: 'none',
+      margin: '0',
+      width: `${widthPx}px`,
+      maxWidth: `${widthPx}px`,
+      overflow: 'visible',
+    },
+  })
+  const dataUrl = format === 'png'
+    ? await jpegToPdfLikePng(jpegUrl, widthPx, heightPx, 2)
+    : jpegUrl
+
+  const cleanup = () => {
+    for (const b of expandBackups) {
+      b.el.style.maxHeight = b.maxHeight
+      b.el.style.overflow = b.overflow
+      b.el.style.overflowX = b.overflowX
+      b.el.style.overflowY = b.overflowY
     }
+    root.querySelectorAll('[data-pdf-temp-heading]').forEach((el) => el.remove())
+    root.style.width = prevWidth
+    root.style.minWidth = prevMinWidth
+    root.style.maxWidth = prevMaxWidth
+    root.style.overflow = prevOverflow
+  }
 
-    const dataUrl = await toJpeg(root, {
-      quality: 0.98,
-      pixelRatio: 2,
-      backgroundColor: '#ffffff',
-      cacheBust: true,
-      width: widthPx,
-      height: heightPx,
-      style: {
-        transform: 'none',
-        margin: '0',
-        width: `${widthPx}px`,
-        maxWidth: `${widthPx}px`,
-        overflow: 'visible',
-      },
-    })
+  return { dataUrl, widthPx, heightPx, cleanup }
+}
 
+/**
+ * Compose PNG like the PDF page: same JPEG content box + 8mm white margins
+ * and a light frame so borders/widths match the PDF export.
+ */
+function jpegToPdfLikePng (
+  jpegDataUrl: string,
+  widthCssPx: number,
+  heightCssPx: number,
+  pixelRatio: number,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const marginCssPx = 8 * (96 / 25.4) // same 8mm as jsPDF margin
+        const margin = Math.round(marginCssPx * pixelRatio)
+        const contentW = Math.round(widthCssPx * pixelRatio)
+        const contentH = Math.round(heightCssPx * pixelRatio)
+        const canvas = document.createElement('canvas')
+        canvas.width = contentW + margin * 2
+        canvas.height = contentH + margin * 2
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          reject(new Error('Canvas unavailable for PNG export'))
+          return
+        }
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        // Force draw into the same content box PDF uses (fixes width drift)
+        ctx.drawImage(img, margin, margin, contentW, contentH)
+        ctx.strokeStyle = '#e5e7eb'
+        ctx.lineWidth = Math.max(1, Math.round(pixelRatio))
+        ctx.strokeRect(
+          margin + ctx.lineWidth / 2,
+          margin + ctx.lineWidth / 2,
+          contentW - ctx.lineWidth,
+          contentH - ctx.lineWidth,
+        )
+        resolve(canvas.toDataURL('image/png'))
+      } catch (e) {
+        reject(e instanceof Error ? e : new Error('PNG export failed'))
+      }
+    }
+    img.onerror = () => reject(new Error('PNG export failed to load capture frame'))
+    img.src = jpegDataUrl
+  })
+}
+
+function downloadDataUrl (dataUrl: string, filename: string) {
+  const a = document.createElement('a')
+  a.href = dataUrl
+  a.download = filename
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+async function exportPdf (): Promise<void> {
+  if (!pdfRoot.value || exportingKind.value || !import.meta.client) return
+  toast.add({
+    title: planScope.value === 'ft' ? 'Creating FT-only PDF.' : 'Creating your PDF.',
+    icon: 'i-lucide-file-down',
+    color: 'primary',
+    duration: 4000,
+  })
+  exportingKind.value = 'pdf'
+  let cleanup: (() => void) | null = null
+  try {
+    const shot = await captureRosterImage('jpeg')
+    cleanup = shot.cleanup
+    const { jsPDF } = await import('jspdf')
     const marginMm = 8
     const pxToMm = (px: number) => (px * 25.4) / 96
-    const contentW = pxToMm(widthPx)
-    const contentH = pxToMm(heightPx)
+    const contentW = pxToMm(shot.widthPx)
+    const contentH = pxToMm(shot.heightPx)
     const pageW = contentW + marginMm * 2
     const pageH = contentH + marginMm * 2
-
     const pdf = new jsPDF({
       orientation: pageW >= pageH ? 'landscape' : 'portrait',
       unit: 'mm',
       format: [pageW, pageH],
       compress: true,
     })
-    pdf.addImage(dataUrl, 'JPEG', marginMm, marginMm, contentW, contentH)
+    pdf.addImage(shot.dataUrl, 'JPEG', marginMm, marginMm, contentW, contentH)
     pdf.save(`${safePdfFilename(pdfHeading.value)}.pdf`)
-
     toast.add({
       title: 'PDF downloaded.',
       icon: 'i-lucide-check',
@@ -528,18 +755,43 @@ async function exportPdf (): Promise<void> {
       duration: 8000,
     })
   } finally {
-    for (const b of expandBackups) {
-      b.el.style.maxHeight = b.maxHeight
-      b.el.style.overflow = b.overflow
-      b.el.style.overflowX = b.overflowX
-      b.el.style.overflowY = b.overflowY
-    }
-    root.querySelectorAll('[data-pdf-temp-heading]').forEach((el) => el.remove())
-    root.style.width = prevWidth
-    root.style.minWidth = prevMinWidth
-    root.style.maxWidth = prevMaxWidth
-    root.style.overflow = prevOverflow
-    printingPdf.value = false
+    cleanup?.()
+    exportingKind.value = null
+  }
+}
+
+async function exportPng (): Promise<void> {
+  if (!pdfRoot.value || exportingKind.value || !import.meta.client) return
+  toast.add({
+    title: planScope.value === 'ft' ? 'Creating FT-only PNG.' : 'Creating your PNG.',
+    icon: 'i-lucide-image',
+    color: 'primary',
+    duration: 4000,
+  })
+  exportingKind.value = 'png'
+  let cleanup: (() => void) | null = null
+  try {
+    const shot = await captureRosterImage('png')
+    cleanup = shot.cleanup
+    downloadDataUrl(shot.dataUrl, `${safePdfFilename(pdfHeading.value)}.png`)
+    toast.add({
+      title: 'PNG downloaded.',
+      icon: 'i-lucide-check',
+      color: 'success',
+      duration: 3000,
+    })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error'
+    toast.add({
+      title: 'PNG failed.',
+      description: msg,
+      icon: 'i-lucide-alert-circle',
+      color: 'error',
+      duration: 8000,
+    })
+  } finally {
+    cleanup?.()
+    exportingKind.value = null
   }
 }
 
@@ -549,11 +801,13 @@ const emit = defineEmits<{
   'update:hidden': [hiddenMemberIds: string[]]
   'update:desiredDays': [memberId: string, days: number | null]
   'update:desiredHours': [memberId: string, hours: number | null]
+  'update:managementHours': [memberId: string, hours: number | null]
 }>()
 
 const dayLabels = ['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo']
 const weekdays = [0, 1, 2, 3, 4, 5, 6] as StaffOrgWeekday[]
 const boardTeams: Array<{ id: StaffOrgTeam; label: string }> = [
+  { id: 'afwas', label: 'Afwas' },
   { id: 'keuken', label: 'Keuken' },
   { id: 'bar', label: 'Bar' },
   { id: 'bediening', label: 'Bediening' },
@@ -657,7 +911,7 @@ const rosterTabHint = computed(() => {
   if (rosterTab.value === 'pt') {
     return 'Need PT (TBD) = unknown person. Named PT stay in list — drop onto many days.'
   }
-  return 'Need FT (TBD) = unknown person. Named FT move onto days when placed.'
+  return 'Need FT (TBD) = unknown person. Named FT: drop onto each day until day target, then leaves Active roster.'
 })
 
 function slotHoursFor (team: StaffOrgTeam, weekday: StaffOrgWeekday, slot: StaffOrgSlot) {
@@ -697,6 +951,23 @@ function hasDayLocationConflict (memberId: string, weekday: StaffOrgWeekday): bo
   )
 }
 
+function isFtForPlanScope (
+  memberId: string,
+  team: StaffOrgTeam,
+  member: StaffOrgRosterMember | null | undefined,
+): boolean {
+  if (team === 'afwas') return false
+  if (isNeedMemberId(memberId)) return needBucketFromMemberId(memberId) === 'ft'
+  if (!member) return false
+  const role = (props.orgAssignments ?? []).find(
+    (a) =>
+      a.memberId === memberId
+      && a.locationId === props.locationId
+      && a.team === team,
+  )?.role
+  return isContractFtMember(member, role)
+}
+
 function membersInCell (team: StaffOrgTeam, weekday: StaffOrgWeekday) {
   const seen = new Set<string>()
   const out: Array<{
@@ -707,15 +978,24 @@ function membersInCell (team: StaffOrgTeam, weekday: StaffOrgWeekday) {
     dayConflict: boolean
     placeholder: boolean
   }> = []
+  const ftOnly = planScope.value === 'ft'
   for (const p of boardPlacements.value) {
     if (p.team !== team || p.weekday !== weekday) continue
     if (seen.has(p.memberId)) continue
     seen.add(p.memberId)
     const member = resolveMember(p.memberId)
     if (!member) continue
+    if (ftOnly && !isFtForPlanScope(p.memberId, team, member)) continue
+    const stamped = typeof p.hours === 'number' && Number.isFinite(p.hours) && p.hours > 0
+      ? p.hours
+      : null
+    // Afwas needed u/day = Hours AFWAS block (Start+Open+Clean) — SSOT over stamped.
+    const afwasHours = team === 'afwas'
+      ? phaseDayTotalFor(props.dayPhases ?? [], props.locationId, 'afwas', weekday)
+      : null
     out.push({
       member,
-      hours: p.hours,
+      hours: team === 'afwas' ? afwasHours : (stamped ?? p.hours),
       placedDays: daysPlaced(p.memberId),
       slot: p.slot,
       dayConflict: hasDayLocationConflict(p.memberId, weekday),
@@ -740,10 +1020,15 @@ function cellMeta (team: StaffOrgTeam, weekday: StaffOrgWeekday) {
       && x.weekday === weekday
       && x.slot === 'evening',
   )
-  const dayH = dayM?.openHours ?? slotHoursFor(team, weekday, 'day')?.openHours ?? null
-  const eveH = eveM?.openHours ?? slotHoursFor(team, weekday, 'evening')?.openHours ?? null
-  const openParts = [dayH, eveH].filter((h): h is number => h != null)
-  const openHours = openParts.length ? openParts.reduce((a, b) => a + b, 0) : null
+  // Afwas available = Hours tab AFWAS block (Start+Open+Clean) for that weekday.
+  const openHours = team === 'afwas'
+    ? phaseDayTotalFor(props.dayPhases ?? [], props.locationId, 'afwas', weekday)
+    : (() => {
+        const dayH = dayM?.openHours ?? slotHoursFor(team, weekday, 'day')?.openHours ?? null
+        const eveH = eveM?.openHours ?? slotHoursFor(team, weekday, 'evening')?.openHours ?? null
+        const openParts = [dayH, eveH].filter((h): h is number => h != null)
+        return openParts.length ? openParts.reduce((a, b) => a + b, 0) : null
+      })()
   const headcount = membersInCell(team, weekday).length
   const minStaff = (dayM?.minStaff ?? 0) + (eveM?.minStaff ?? 0)
   const maxStaff = (dayM?.maxStaff ?? 0) + (eveM?.maxStaff ?? 0) || 8
@@ -761,11 +1046,50 @@ function cellMeta (team: StaffOrgTeam, weekday: StaffOrgWeekday) {
 
 const summary = computed(() => {
   const cells = props.metrics.filter((m) => m.locationId === props.locationId)
+  const roster = props.fullRoster ?? props.roster
+  const byId = new Map(roster.map((m) => [m.memberId, m]))
+  const ftOnly = planScope.value === 'ft'
+  let laborCostFt = 0
+  let laborCostPt = 0
+  let laborCostZzp = 0
+  let laborCostAfwas = 0
+  let ftHours = 0
+  let ftHeadcount = 0
+  const seenFt = new Set<string>()
+  for (const p of boardPlacements.value) {
+    const m = byId.get(p.memberId)
+    const hours = placementHoursForCost(p)
+    const rate = m?.costPerHour ?? 0
+    const cost = hours * rate
+    if (p.team === 'afwas') {
+      laborCostAfwas += cost
+      continue
+    }
+    const bucket = classifyStaffContractType(m?.contractType ?? '')
+      || needBucketFromMemberId(p.memberId)
+    if (bucket === 'pt') laborCostPt += cost
+    else if (bucket === 'zzp') laborCostZzp += cost
+    else {
+      laborCostFt += cost
+      ftHours += hours
+      if (!seenFt.has(p.memberId)) {
+        seenFt.add(p.memberId)
+        ftHeadcount += 1
+      }
+    }
+  }
+  const round2 = (n: number) => Math.round(n * 100) / 100
+  const laborAll = laborCostFt + laborCostPt + laborCostZzp + laborCostAfwas
   return {
     openHours: cells.reduce((s, c) => s + (c.openHours ?? 0), 0),
-    assignedHours: cells.reduce((s, c) => s + c.assignedHours, 0),
-    laborCost: cells.reduce((s, c) => s + c.laborCost, 0),
-    headcount: boardPlacements.value.length,
+    assignedHours: ftOnly
+      ? Math.round(ftHours * 10) / 10
+      : cells.reduce((s, c) => s + c.assignedHours, 0),
+    laborCost: round2(ftOnly ? laborCostFt : laborAll),
+    laborCostFt: round2(laborCostFt),
+    laborCostPt: round2(ftOnly ? 0 : laborCostPt),
+    laborCostZzp: round2(ftOnly ? 0 : laborCostZzp + laborCostAfwas),
+    headcount: ftOnly ? ftHeadcount : boardPlacements.value.length,
     underMinCount: cells.filter((c) => c.underMin && c.openHours != null).length,
     overMaxCount: cells.filter((c) => c.overMax).length,
   }
@@ -778,6 +1102,7 @@ const productivity = computed(() =>
     placements: props.placements,
     roster: props.fullRoster ?? props.roster,
     orgAssignments: props.orgAssignments,
+    weekdayShares: props.weekdayShares,
   }),
 )
 
@@ -792,6 +1117,80 @@ const shareByWeekday = computed(() => {
   return map
 })
 
+function placementHoursForCost (
+  p: StaffOrgPlacement,
+): number {
+  const stamped = typeof p.hours === 'number' && Number.isFinite(p.hours) && p.hours > 0
+    ? p.hours
+    : null
+  const afwasHours = p.team === 'afwas'
+    ? phaseDayTotalFor(props.dayPhases ?? [], props.locationId, 'afwas', p.weekday)
+    : null
+  if (afwasHours != null && afwasHours > 0) return afwasHours
+  return stamped ?? 8
+}
+
+const venueTargets = computed(() =>
+  props.locationTargets.find((x) => x.locationId === props.locationId),
+)
+
+/** Labor % of Rev.Est bands from Period plan (great / ok / bad). */
+function laborCostPctClass (pct: number | null): string {
+  if (pct == null) return 'text-gray-600'
+  const great = venueTargets.value?.laborPctGreatMax ?? DEFAULT_LABOR_PCT_GREAT_MAX
+  const bad = venueTargets.value?.laborPctBadMin ?? DEFAULT_LABOR_PCT_BAD_MIN
+  if (pct > bad) return 'font-semibold text-red-600'
+  if (pct >= great) return 'text-amber-700'
+  return 'font-semibold text-emerald-700'
+}
+
+type DayPlanRow = ReturnType<typeof dayPlan>
+
+const weekPlan = computed(() => {
+  const days = weekdays.map((wd) => dayPlan(wd))
+  const sum = (pick: (d: DayPlanRow) => number) =>
+    Math.round(days.reduce((a, d) => a + pick(d), 0) * 10) / 10
+  const sumInt = (pick: (d: DayPlanRow) => number) =>
+    Math.round(days.reduce((a, d) => a + pick(d), 0))
+  const ftHours = sum((d) => d.ftHours)
+  const ptHours = sum((d) => d.ptHours)
+  const afwasHours = sum((d) => d.afwasHours)
+  const zzpHours = sum((d) => d.zzpHours)
+  const ftOnly = planScope.value === 'ft'
+  const covered = ftOnly ? ftHours : ftHours + ptHours + afwasHours + zzpHours
+  const estRevenue = sumInt((d) => d.estRevenue)
+  const laborCostFt = sumInt((d) => d.laborCostFt)
+  const laborCostPt = sumInt((d) => d.laborCostPt)
+  const laborCostAfwas = sumInt((d) => d.laborCostAfwas)
+  const laborCostZzp = sumInt((d) => d.laborCostZzp)
+  const laborCostTotal = ftOnly
+    ? laborCostFt
+    : laborCostFt + laborCostPt + laborCostAfwas + laborCostZzp
+  const laborCostPct = estRevenue > 0
+    ? Math.round((laborCostTotal / estRevenue) * 1000) / 10
+    : null
+  const minProd = venueTargets.value?.minLaborProductivity ?? 0
+  const productivityPerHour = covered > 0.05
+    ? Math.round(estRevenue / covered)
+    : null
+  return {
+    estRevenue,
+    ftHours,
+    ptHours,
+    afwasHours,
+    zzpHours,
+    laborCostFt,
+    laborCostPt,
+    laborCostAfwas,
+    laborCostZzp,
+    laborCostTotal,
+    laborCostPct,
+    laborCostPctClass: laborCostPctClass(laborCostPct),
+    productivityPerHour,
+    prodBelowMin: productivityPerHour != null && minProd > 0 && productivityPerHour < minProd,
+  }
+})
+
 function dayPlan (weekday: StaffOrgWeekday) {
   const share = shareByWeekday.value.get(weekday) ?? 0
   const estRevenue = weeklyRevenue.value * share
@@ -803,16 +1202,75 @@ function dayPlan (weekday: StaffOrgWeekday) {
         && s.openHours != null,
     )
     .reduce((sum, s) => sum + (s.openHours ?? 0), 0)
-  const ftHours = boardPlacements.value
-    .filter((p) => p.weekday === weekday)
-    .reduce((sum, p) => sum + (p.hours ?? 0), 0)
-  const leftoverHours = Math.max(0, Math.round((open - ftHours) * 10) / 10)
+  const roster = props.fullRoster ?? props.roster
+  const byId = new Map(roster.map((m) => [m.memberId, m]))
+  const minProd = venueTargets.value?.minLaborProductivity ?? 0
+  let ftHours = 0
+  let ptHours = 0
+  let afwasHours = 0
+  let zzpHours = 0
+  let laborCostFt = 0
+  let laborCostPt = 0
+  let laborCostAfwas = 0
+  let laborCostZzp = 0
+  for (const p of boardPlacements.value) {
+    if (p.weekday !== weekday) continue
+    const m = byId.get(p.memberId)
+    const hours = placementHoursForCost(p)
+    const stamped = typeof p.hours === 'number' && Number.isFinite(p.hours) ? p.hours : hours
+    const rate = m?.costPerHour ?? 0
+    const cost = hours * rate
+    // Afwas lane is its own cost bucket (often ZZP contract — don't mix into ZZP line)
+    if (p.team === 'afwas') {
+      afwasHours += stamped
+      laborCostAfwas += cost
+      continue
+    }
+    const bucket = classifyStaffContractType(m?.contractType ?? '')
+      || needBucketFromMemberId(p.memberId)
+    if (bucket === 'pt') {
+      ptHours += stamped
+      laborCostPt += cost
+    } else if (bucket === 'zzp') {
+      zzpHours += stamped
+      laborCostZzp += cost
+    } else {
+      ftHours += stamped
+      laborCostFt += cost
+    }
+  }
+  const ftOnly = planScope.value === 'ft'
+  const covered = ftOnly ? ftHours : ftHours + ptHours + afwasHours + zzpHours
+  const leftoverHours = Math.max(0, Math.round((open - covered) * 10) / 10)
+  const round1 = (n: number) => Math.round(n * 10) / 10
+  const rev = Math.round(estRevenue)
+  const productivityPerHour = covered > 0.05
+    ? Math.round(rev / covered)
+    : null
+  const laborCostTotal = Math.round(
+    ftOnly ? laborCostFt : laborCostFt + laborCostPt + laborCostAfwas + laborCostZzp,
+  )
+  const laborCostPct = rev > 0
+    ? Math.round((laborCostTotal / rev) * 1000) / 10
+    : null
   return {
     share,
-    estRevenue: Math.round(estRevenue),
+    estRevenue: rev,
     openHours: open,
-    ftHours: Math.round(ftHours * 10) / 10,
+    ftHours: round1(ftHours),
+    ptHours: round1(ptHours),
+    afwasHours: round1(afwasHours),
+    zzpHours: round1(zzpHours),
     leftoverHours,
+    laborCostFt: Math.round(laborCostFt),
+    laborCostPt: Math.round(laborCostPt),
+    laborCostAfwas: Math.round(laborCostAfwas),
+    laborCostZzp: Math.round(laborCostZzp),
+    laborCostTotal,
+    laborCostPct,
+    laborCostPctClass: laborCostPctClass(laborCostPct),
+    productivityPerHour,
+    prodBelowMin: productivityPerHour != null && minProd > 0 && productivityPerHour < minProd,
   }
 }
 
@@ -885,9 +1343,30 @@ function onDrop (
 
   let next = [...props.placements]
 
-  // ZZP + PT flex: copy onto days (fill gaps); FT moves unless Alt/⌥
-  const shouldCopy = Boolean(copy) || isFlexCopyMember(memberId)
-  if (!shouldCopy && sourceWeekday != null && sourceSlot && sourceTeam) {
+  /**
+   * Copy onto another weekday while under day target (FT multi-day fill).
+   * Cross-team cell drag = MOVE (3× bar stay when 1 goes to bediening) unless Alt/⌥.
+   * PT/ZZP still copy to fill gaps.
+   */
+  const member = resolveMember(memberId)
+  const dayTarget = member ? (suggestedDaysForMember(member) ?? 5) : 5
+  const placedBefore = daysPlaced(memberId)
+  const hasSourceCell = sourceWeekday != null && Boolean(sourceSlot) && Boolean(sourceTeam)
+  const isCrossTeam = Boolean(hasSourceCell && sourceTeam !== team)
+  const alreadyOnTargetDay = next.some(
+    (p) =>
+      p.memberId === memberId
+      && p.locationId === props.locationId
+      && p.team === team
+      && p.weekday === weekday,
+  )
+  const underDayTarget = placedBefore < dayTarget
+  const shouldCopy =
+    Boolean(copy)
+    || (!isCrossTeam && isFlexCopyMember(memberId))
+    || (!isCrossTeam && underDayTarget && !alreadyOnTargetDay)
+
+  if (!shouldCopy && hasSourceCell) {
     next = next.filter(
       (p) => !(
         p.memberId === memberId
@@ -941,7 +1420,10 @@ function onDropUnassign (e: DragEvent) {
       if (
         typeof parsed.weekday === 'number'
         && (parsed.slot === 'day' || parsed.slot === 'evening')
-        && (parsed.team === 'keuken' || parsed.team === 'bediening' || parsed.team === 'bar')
+        && (parsed.team === 'afwas'
+          || parsed.team === 'keuken'
+          || parsed.team === 'bediening'
+          || parsed.team === 'bar')
       ) {
         const next = props.placements.filter(
           (p) => !(
@@ -996,5 +1478,9 @@ function onDesiredDays (memberId: string, days: number | null) {
 
 function onDesiredHours (memberId: string, hours: number | null) {
   emit('update:desiredHours', memberId, hours)
+}
+
+function onManagementHours (memberId: string, hours: number | null) {
+  emit('update:managementHours', memberId, hours)
 }
 </script>

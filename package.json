@@ -81,6 +81,8 @@
     "papaparse": "^5.4.1",
     "pdfjs-dist": "^5.4.624",
     "tailwindcss": "^4.0.0",
+    "tesseract.js": "^7.0.0",
+    "unpdf": "^1.8.1",
     "vue": "latest",
     "vue-router": "^4.6.4",
     "xlsx": "^0.18.5"

@@ -119,7 +119,6 @@ const venueOptions: Array<{ value: AccountingPnlAnalyticsVenue; label: string }>
   { value: 'combined', label: 'All' },
   { value: 'vkb', label: 'VK' },
   { value: 'bea', label: 'BEA' },
-  { value: 'lat', label: 'LAT' },
 ]
 
 const query = computed(() => ({ venue: venue.value }))

@@ -143,9 +143,9 @@ function eurTick(v: d3.NumberValue): string {
 }
 
 function defaultBarFormat(value: number, _seriesKey?: string): string {
-  if (value >= 100) return String(Math.round(value))
-  if (value >= 10) return value.toFixed(0)
-  return value.toFixed(1)
+  const a = Math.abs(value)
+  const core = a >= 100 ? String(Math.round(a)) : a >= 10 ? a.toFixed(0) : a.toFixed(1)
+  return value < 0 ? `−${core}` : core
 }
 
 function formatBar(value: number, seriesKey: string): string {
@@ -211,40 +211,50 @@ function createChart() {
     .range([0, x0.bandwidth()])
     .padding(0.08)
 
-  const seriesMax = new Map<string, number>()
+  /** Abs-max per series so normalized bars can go below 0 (Net / Net %). */
+  const seriesAbsMax = new Map<string, number>()
   if (props.normalizeSeriesScale) {
     for (const s of props.series) {
-      const max = d3.max(props.data, (d) => Number(d[s.key]) || 0) ?? 0
-      seriesMax.set(s.key, max > 0 ? max : 1)
+      const absMax = d3.max(props.data, (d) => Math.abs(Number(d[s.key]) || 0)) ?? 0
+      seriesAbsMax.set(s.key, absMax > 0 ? absMax : 1)
     }
   }
 
-  const leftRefMax = d3.max(refValues(leftRefs)) ?? 0
-  const rightRefMax = d3.max(refValues(rightRefs)) ?? 0
-
-  const barMaxRaw = props.showBars && !props.normalizeSeriesScale
-    ? d3.max(props.data, (d) => d3.max(props.series, (s) => Number(d[s.key]) || 0) ?? 0) ?? 0
-    : 0
-
-  const yMax = props.normalizeSeriesScale ? 1 : Math.max(barMaxRaw, leftRefMax, 1)
-
   const scaledBarValue = (seriesKey: string, raw: number): number => {
     if (!props.normalizeSeriesScale) return raw
-    const max = seriesMax.get(seriesKey) ?? 1
+    const max = seriesAbsMax.get(seriesKey) ?? 1
     return max > 0 ? raw / max : 0
   }
 
-  const yScale = d3
-    .scaleLinear()
-    .domain([0, yMax > 0 ? yMax : 1])
-    .nice()
-    .range([innerHeight, 0])
+  const leftRefNums = refValues(leftRefs).filter((n) => Number.isFinite(n))
+  const rightRefNums = refValues(rightRefs).filter((n) => Number.isFinite(n))
 
+  const barScaled = props.showBars
+    ? props.data.flatMap((d) =>
+        props.series.map((s) => scaledBarValue(s.key, Number(d[s.key]) || 0)),
+      )
+    : []
+
+  const leftPlotVals = props.normalizeSeriesScale
+    ? barScaled
+    : [...barScaled, ...leftRefNums]
+  const dataMin = leftPlotVals.length ? Math.min(...leftPlotVals) : 0
+  const dataMax = leftPlotVals.length ? Math.max(...leftPlotVals) : 0
+  const yMinLeft = Math.min(0, dataMin)
+  let yMaxLeft = Math.max(0, dataMax)
+  if (props.normalizeSeriesScale) yMaxLeft = Math.max(yMaxLeft, 1)
+  if (yMinLeft === 0 && yMaxLeft === 0) yMaxLeft = 1
+  const yDomainLeft: [number, number] = [yMinLeft, yMaxLeft]
+
+  const yScale = d3.scaleLinear().domain(yDomainLeft).nice().range([innerHeight, 0])
+
+  const rightMin = Math.min(0, ...(rightRefNums.length ? rightRefNums : [0]))
+  const rightMax = Math.max(0, ...(rightRefNums.length ? rightRefNums : [0]), 1)
   const yScaleRight =
     hasRightAxis.value
       ? d3
           .scaleLinear()
-          .domain([0, rightRefMax > 0 ? rightRefMax : 1])
+          .domain([rightMin < 0 ? rightMin : 0, rightMax > 0 ? rightMax : 1])
           .nice()
           .range([innerHeight, 0])
       : null
@@ -253,6 +263,8 @@ function createChart() {
     ref.yAxis === 'right' && yScaleRight ? yScaleRight(value) : yScale(value)
 
   const bucketCenter = (date: string) => (x0(date) ?? 0) + x0.bandwidth() / 2
+  const zeroY = yScale(0)
+  const bipolar = yDomainLeft[0] < 0
 
   // —— Left Y-axis (fixed) ——
   if (showLeftAxis.value && leftAxisRef.value) {
@@ -283,23 +295,24 @@ function createChart() {
 
       for (const s of props.series) {
         const raw = Number(row[s.key]) || 0
+        if (raw === 0) continue
         const scaled = scaledBarValue(s.key, raw)
-        const barH = innerHeight - yScale(scaled)
-        if (barH < 1 && raw <= 0) continue
+        const yVal = yScale(scaled)
+        const barTop = Math.min(zeroY, yVal)
+        const barH = Math.abs(zeroY - yVal)
+        if (barH < 1) continue
 
-        if (barH >= 1) {
-          gx.append('rect')
-            .attr('x', x1(s.key) ?? 0)
-            .attr('y', yScale(scaled))
-            .attr('width', x1.bandwidth())
-            .attr('height', Math.max(barH, raw > 0 ? 2 : 0))
-            .attr('fill', s.color)
-            .attr('rx', 2)
-            .attr('class', 'transition-opacity hover:opacity-80')
-        }
+        gx.append('rect')
+          .attr('x', x1(s.key) ?? 0)
+          .attr('y', barTop)
+          .attr('width', x1.bandwidth())
+          .attr('height', Math.max(barH, 2))
+          .attr('fill', s.color)
+          .attr('rx', 2)
+          .attr('class', 'transition-opacity hover:opacity-80')
 
-        if (raw !== 0 && (props.alwaysShowBarLabels || barH >= 14)) {
-          const labelY = barH >= 1 ? yScale(scaled) - 4 : innerHeight - 12
+        if (props.alwaysShowBarLabels || barH >= 14) {
+          const labelY = raw > 0 ? barTop - 4 : barTop + barH + 10
           gx.append('text')
             .attr('x', (x1(s.key) ?? 0) + x1.bandwidth() / 2)
             .attr('y', labelY)
@@ -309,6 +322,17 @@ function createChart() {
         }
       }
     }
+  }
+
+  if (bipolar) {
+    g.append('line')
+      .attr('x1', 0)
+      .attr('x2', plotInnerWidth)
+      .attr('y1', zeroY)
+      .attr('y2', zeroY)
+      .attr('stroke', '#9ca3af')
+      .attr('stroke-width', 1)
+      .attr('opacity', 0.7)
   }
 
   const grid = g.append('g').attr('class', 'reference-grid').attr('pointer-events', 'none')
@@ -325,7 +349,7 @@ function createChart() {
       else sel.attr('stroke-dasharray', null)
     }
 
-    if (ref.kind === 'flat' && ref.value > 0) {
+    if (ref.kind === 'flat' && Number.isFinite(ref.value) && ref.value !== 0) {
       const band = x0.bandwidth()
       const xStart =
         ref.fromDate && x0(ref.fromDate) != null ? (x0(ref.fromDate) ?? 0) : 0
@@ -352,7 +376,7 @@ function createChart() {
       const useStep = ref.curve === 'step'
       const line = d3
         .line<{ date: string; value: number }>()
-        .defined((p) => (useStep || p.value > 0) && x0(p.date) != null)
+        .defined((p) => Number.isFinite(p.value) && (useStep || p.value !== 0) && x0(p.date) != null)
         .x((p) => bucketCenter(p.date))
         .y((p) => yFor(p.value))
         .curve(useStep ? d3.curveStepAfter : d3.curveLinear)
@@ -369,7 +393,7 @@ function createChart() {
           .attr('d', line),
       )
 
-      const last = [...ref.points].reverse().find((p) => p.value > 0)
+      const last = [...ref.points].reverse().find((p) => Number.isFinite(p.value) && p.value !== 0)
       if (last) {
         appendLabelBadge(grid, bucketCenter(last.date), yFor(last.value), ref.label, 'middle')
       }

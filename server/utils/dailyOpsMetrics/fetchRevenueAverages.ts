@@ -1,9 +1,9 @@
 /**
  * @registry-id: fetchRevenueAverages
  * @created: 2026-07-25T11:20:00.000Z
- * @last-modified: 2026-08-09T15:50:00.000Z
+ * @last-modified: 2026-11-08T13:05:00.000Z
  * @description: Period-cache revenue averages + YoY for dashboard period
- * @last-fix: [2026-08-09] ZERO GET — period-cache day nodes (no snapshot revenue section)
+ * @last-fix: [2026-11-08] Optional weekdayLookback (briefing Avg4 = 4; Daily Ops default 6)
  * @adr-ref: ADR-004, ADR-006, PERIOD_CACHE_ADR L2
  * @data-source: period-cache
  *
@@ -206,6 +206,8 @@ export async function fetchRevenueAverages (
     anchor?: string | null
     currentRevenueByLocationId?: Record<string, number>
     combinedRevenue?: number
+    /** Same-weekday sample count. Daily Ops default 6; briefing chart/glance use 4 (Avg4). */
+    weekdayLookback?: number
   },
 ): Promise<DailyOpsRevenueAveragesDto> {
   const range = resolveDailyOpsPeriod(input.period, input.anchor ?? undefined)
@@ -213,7 +215,11 @@ export async function fetchRevenueAverages (
   const endYmd = range.endDate
   const locationIds = VENUE_STRIP_LOCATIONS.map((v) => v.locationId)
   const weekdayName = weekdayLabelForYmd(endYmd)
-  const avgLabel = averageLabel(kind, weekdayName)
+  const weekdayLookback =
+    input.weekdayLookback != null && input.weekdayLookback > 0
+      ? Math.floor(input.weekdayLookback)
+      : 6
+  const avgLabel = averageLabel(kind, weekdayName, weekdayLookback)
   const lyLabel = yearAgoLabel(kind)
 
   let avgDates: string[] = []
@@ -221,7 +227,7 @@ export async function fetchRevenueAverages (
   let yoyRange: DateRange
 
   if (kind === 'weekday') {
-    avgDates = sameWeekdayLookbackDates(endYmd, 6)
+    avgDates = sameWeekdayLookbackDates(endYmd, weekdayLookback)
     yoyRange = { startDate: sameDayLastYear(endYmd), endDate: sameDayLastYear(endYmd) }
   } else if (kind === 'weeks') {
     avgRanges = priorWeekRanges(endYmd, 6)
@@ -252,7 +258,15 @@ export async function fetchRevenueAverages (
 
   const buildFor = (locationId: string | null, locationName: string, current: number): RevenueAverageVenueDto => {
     const average = kind === 'weekday'
-      ? averageFromDayList(map, locationId, avgDates, locationIds, 6, avgLabel, current)
+      ? averageFromDayList(
+          map,
+          locationId,
+          avgDates,
+          locationIds,
+          weekdayLookback,
+          avgLabel,
+          current,
+        )
       : averageFromRanges(
           map,
           locationId,

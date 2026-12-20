@@ -127,7 +127,7 @@ flowchart TB
 | Business day | **08:00 Amsterdam → 07:59:59** next calendar day |
 | Eitje `period` | ISO date of shift start = `business_date` (no 00:00–07:59 shifts assumed) |
 | Revenue in snapshots | **ex_vat**, **inc_vat**, **vat** from Bork line data — no fixed VAT divisor |
-| Nul-uren loaded cost | `hourly_rate × 1.56` when contract type matches `/nul/i` and no stored `cost_per_hour` — **fallback only**; employer `loaded_cost` must reconcile to Finance labor (ADR-020) |
+| Nul-uren (PT) cost | `hourly_rate × 1.05` (5% payroll bureau fee) — not FT employer load. FT uses stored/imported `cost_per_hour` (sociale/pensioen). ZZP = invoice hourly. Ops `loaded_cost` still reconciles to Finance (ADR-020) |
 | Labor € SSOT | Snapshot/cache `loaded_cost` = employer cost; **scaled on write** by Finance÷ops sealed ratios in `buildLaborSection` (`accountingPnlLaborMultiplier`, ADR-020); cross-check via ADR-021 |
 | BE / Est. net periods | Sealed month = Finance `result`; open = CM on **ops revenue** + rolling COGS/flex %; multi-month = sum; delivery via ADR-013 cascade (ADR-022) |
 | Compensation effective date | `contract_start_date` from import if present, else `importedAt` (ADR-002) |

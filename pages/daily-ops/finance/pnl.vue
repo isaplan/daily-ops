@@ -212,9 +212,9 @@
 <script setup lang="ts">
 /**
  * @registry-id: dailyOpsFinancePnl
- * @last-modified: 2026-09-17T01:30:00.000Z
+ * @last-modified: 2026-11-05T21:00:00.000Z
  * @description: Accounting P&L benchmarks with manual edit/save
- * @last-fix: [2026-09-17] Venue pills use location chart colors
+ * @last-fix: [2026-11-05] Hide LAT from UI pills (sold); keep seal for history
  * @adr-ref: ADR-013, ADR-014
  * @data-source: direct-db
  * @read-cache-json: none
@@ -228,6 +228,8 @@ import type {
 } from '~/types/accounting-pnl-benchmark'
 import type { AccountingPnlVenueId } from '~/utils/accountingPnlData'
 import {
+  ACCOUNTING_PNL_ACTIVE_VENUE_IDS,
+  ACCOUNTING_PNL_ACTIVE_VENUES,
   ACCOUNTING_PNL_LOCATION_ID_TO_VENUE,
   ACCOUNTING_PNL_MONTH_LONG_LABELS,
   ACCOUNTING_PNL_VENUES,
@@ -240,7 +242,10 @@ type PnlViewMode = 'year' | 'month'
 type PnlDisplayMode = 'table' | 'graph'
 type PnlValueMode = 'amount' | 'percent'
 
-const ALL_VENUE_IDS: AccountingPnlVenueId[] = ['vkb', 'bea', 'lat']
+/** Full venue set for Mongo seal/save (LAT kept for history). */
+const ALL_VENUE_IDS: AccountingPnlVenueId[] = ACCOUNTING_PNL_VENUES.map((v) => v.id)
+/** UI / pills / charts — LAT sold. */
+const UI_VENUE_IDS: AccountingPnlVenueId[] = [...ACCOUNTING_PNL_ACTIVE_VENUE_IDS]
 
 const VENUE_TO_LOCATION_ID: Record<AccountingPnlVenueId, string> = Object.fromEntries(
   Object.entries(ACCOUNTING_PNL_LOCATION_ID_TO_VENUE).map(([locationId, venueId]) => [venueId, locationId]),
@@ -258,7 +263,7 @@ const viewMode = ref<PnlViewMode>('year')
 const displayMode = ref<PnlDisplayMode>('table')
 const valueMode = ref<PnlValueMode>('amount')
 const selectedYear = ref<AccountingPnlYear>(2026)
-const activeVenueIds = ref<Set<AccountingPnlVenueId>>(new Set(ALL_VENUE_IDS))
+const activeVenueIds = ref<Set<AccountingPnlVenueId>>(new Set(UI_VENUE_IDS))
 
 function venueColor (id: AccountingPnlVenueId): string {
   const locationId = VENUE_TO_LOCATION_ID[id]
@@ -287,12 +292,12 @@ const draftMonthGrid = ref<AccountingPnlMonthGridDto | null>(null)
 /** Months that already existed when edit started (always saved even if still zero). */
 const originalMonthKeys = ref<Set<number>>(new Set())
 
-const venuePillOptions = ACCOUNTING_PNL_VENUES.map((v) => ({
+const venuePillOptions = ACCOUNTING_PNL_ACTIVE_VENUES.map((v) => ({
   value: v.id,
   label: v.shortLabel,
 }))
 
-const activeVenueIdList = computed(() => ALL_VENUE_IDS.filter((id) => activeVenueIds.value.has(id)))
+const activeVenueIdList = computed(() => UI_VENUE_IDS.filter((id) => activeVenueIds.value.has(id)))
 
 function toggleVenue (id: AccountingPnlVenueId) {
   if (editing.value) return
@@ -452,7 +457,7 @@ async function startEditing () {
     viewMode.value = 'month'
     displayMode.value = 'table'
     valueMode.value = 'amount'
-    activeVenueIds.value = new Set(ALL_VENUE_IDS)
+    activeVenueIds.value = new Set(UI_VENUE_IDS)
     await nextTick()
     await refresh()
     const loaded = data.value?.monthGrid ? structuredClone(data.value.monthGrid) : null

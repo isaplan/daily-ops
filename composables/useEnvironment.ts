@@ -1,9 +1,9 @@
 /**
  * @registry-id: useEnvironment
  * @created: 2026-01-15T00:00:00.000Z
- * @last-modified: 2026-07-22T18:00:00.000Z
- * @description: Active app environment (Daily Ops / Notes / Menu / Reports / Staff Org)
- * @last-fix: [2026-07-22] Add staff-org environment (ADR-016)
+ * @last-modified: 2026-11-03T18:40:00.000Z
+ * @description: Active app environment (Daily Ops / Notes / Menu / Reports / Staff Org / Briefing)
+ * @last-fix: [2026-11-03] Add daily-briefing environment
  * @adr-ref: ADR-015, ADR-016
  *
  * @exports-to:
@@ -21,9 +21,11 @@ const ENV_HOME: Record<EnvironmentId, string> = {
   'daily-menu-products': '/daily-menu-products',
   'weekly-reports': '/weekly-reports',
   'staff-org': '/staff-org',
+  'daily-briefing': '/daily-briefing',
 }
 
 function pathMatchesEnvironment(path: string, env: EnvironmentId): boolean {
+  if (env === 'daily-briefing') return path.startsWith('/daily-briefing')
   if (env === 'daily-ops') return path.startsWith('/daily-ops')
   if (env === 'daily-notes') return path.startsWith('/notes')
   if (env === 'daily-menu-products') return path.startsWith('/daily-menu-products')
@@ -37,6 +39,7 @@ export function useEnvironment() {
 
   const derivedEnvironment = computed((): EnvironmentId => {
     const path = route.path
+    if (path.startsWith('/daily-briefing')) return 'daily-briefing'
     if (path.startsWith('/daily-ops')) return 'daily-ops'
     if (path.startsWith('/daily-menu-products')) return 'daily-menu-products'
     if (path.startsWith('/weekly-reports')) return 'weekly-reports'

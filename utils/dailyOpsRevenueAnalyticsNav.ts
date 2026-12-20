@@ -12,7 +12,6 @@ export const REVENUE_LOCATIONS: RevenueLocationOption[] = [
   { id: null, label: 'Alle zaken', abbrev: 'All' },
   { id: '69d6cfa63d2adf93b79d1ae7', label: 'Van Kinsbergen', abbrev: 'VKB' },
   { id: '69d6cfa63d2adf93b79d1ae6', label: 'Bar Bea', abbrev: 'BEA' },
-  { id: '69d6cfa73d2adf93b79d1ae8', label: "l'Amour Toujours", abbrev: 'LAT' },
 ]
 
 export type RevenueSpaceOption = { id: string; label: string }
@@ -38,12 +37,6 @@ export const REVENUE_SPACES_BY_LOCATION: Record<string, RevenueSpaceOption[]> = 
     { id: 'gevel', label: 'Gevel' },
     { id: 'kade', label: 'Kade' },
     { id: 'boot', label: 'Boot' },
-  ],
-  '69d6cfa73d2adf93b79d1ae8': [
-    { id: 'restaurant', label: 'Restaurant' },
-    { id: 'gevel', label: 'Gevel' },
-    { id: 'parkeer', label: 'Parkeer' },
-    { id: 'terras', label: 'Terras' },
   ],
 }
 

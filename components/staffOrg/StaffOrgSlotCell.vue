@@ -9,7 +9,6 @@
     <div class="mb-1 flex items-center justify-between gap-1 text-[10px] text-gray-500">
       <span v-if="openHours != null">{{ openHours.toFixed(1) }}u open</span>
       <span v-else>Closed</span>
-      <span :class="headcountClass">{{ headcount }}/{{ minStaff }}–{{ maxStaff }}</span>
     </div>
     <div class="flex flex-col gap-1">
       <StaffOrgStaffCard
@@ -34,9 +33,9 @@
 /**
  * @registry-id: StaffOrgSlotCell
  * @created: 2026-07-22T18:00:00.000Z
- * @last-modified: 2026-08-13T14:00:00.000Z
+ * @last-modified: 2026-11-26T17:00:00.000Z
  * @description: Drop target cell for weekday × team (day/evening combined)
- * @last-fix: [2026-08-13] Pass dayConflict + placeholder to staff cards
+ * @last-fix: [2026-11-30] Hide FT min/max headcount chip
  * @adr-ref: ADR-016
  */
 
@@ -85,12 +84,6 @@ const cellClass = computed(() => {
   return 'border-gray-200 bg-white'
 })
 
-const headcountClass = computed(() => {
-  if (props.overMax) return 'font-semibold text-red-600'
-  if (props.underMin) return 'font-semibold text-amber-700'
-  return 'text-gray-500'
-})
-
 function onDragOver (e: DragEvent) {
   if (props.openHours == null) return
   e.dataTransfer && (e.dataTransfer.dropEffect = e.altKey || e.metaKey ? 'copy' : 'copy')
@@ -111,7 +104,12 @@ function onDrop (e: DragEvent) {
       const parsed = JSON.parse(raw) as { weekday?: number; slot?: string; team?: string }
       if (typeof parsed.weekday === 'number') sourceWeekday = parsed.weekday as StaffOrgWeekday
       if (parsed.slot === 'day' || parsed.slot === 'evening') sourceSlot = parsed.slot
-      if (parsed.team === 'keuken' || parsed.team === 'bediening' || parsed.team === 'bar') {
+      if (
+        parsed.team === 'afwas'
+        || parsed.team === 'keuken'
+        || parsed.team === 'bediening'
+        || parsed.team === 'bar'
+      ) {
         sourceTeam = parsed.team
       }
     } catch {

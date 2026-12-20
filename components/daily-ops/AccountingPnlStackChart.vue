@@ -93,7 +93,7 @@ const props = withDefaults(
   {
     yearGrid: null,
     monthGrid: null,
-    activeVenueIds: () => ['vkb', 'bea', 'lat'],
+    activeVenueIds: () => ['vkb', 'bea'],
     valueMode: 'amount',
     width: 1536,
     height: 360,

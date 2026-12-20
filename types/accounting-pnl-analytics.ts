@@ -1,9 +1,9 @@
 /**
  * @registry-id: accountingPnlAnalyticsTypes
  * @created: 2026-08-11T12:55:00.000Z
- * @last-modified: 2026-08-11T14:40:00.000Z
+ * @last-modified: 2026-11-23T18:10:00.000Z
  * @description: Finance Analytics DTO — sealed monthly P&L series + narrative
- * @last-fix: [2026-08-11] Staff point includes gewerkt hours by contract
+ * @last-fix: [2026-11-23] Labor € splits: contract / flex / zzp / additional
  * @adr-ref: ADR-022, ADR-004
  *
  * @exports-to:
@@ -11,6 +11,7 @@
  * ✓ server/api/daily-ops/finance/analytics.get.ts
  * ✓ server/api/daily-ops/finance/analytics/staff.get.ts
  * ✓ pages/daily-ops/finance/analytics.vue
+ * ✓ pages/daily-briefing/pnl.vue
  * ✓ components/daily-ops/finance/PnlAnalyticsTrendChart.vue
  */
 
@@ -24,8 +25,20 @@ export type AccountingPnlAnalyticsPoint = {
   year: number
   month: number
   revenue: number
+  revenue_food: number
+  revenue_bev: number
   labor: number
+  /** FT lonen (salaris + overig lonen). */
+  labor_contract: number
+  /** Inhuur F&B / keuken / afwas / stewarding (flex PT pool). */
+  labor_flex: number
+  /** Inhuur overhead — ZZP / agency overhead bucket when present. */
+  labor_zzp: number
+  /** Sociale lasten + pensioen + labor overig. */
+  labor_additional: number
   cogs: number
+  cogs_food: number
+  cogs_bev: number
   fixed: number
   result: number
   labor_pct: number | null

@@ -23,6 +23,7 @@ import type {
 } from '~/types/staff-org'
 import { STAFF_ORG_WEEKS_PER_MONTH } from '~/types/staff-org'
 import { classifyStaffContractType } from '~/utils/dailyOpsStaffContractBuckets'
+import { weeklyFloorHours, weeklyHoursPool } from '~/utils/staffOrg/contractHours'
 
 const FT_ROLES: StaffOrgRole[] = ['manager', 'floor_manager', 'ft']
 
@@ -41,8 +42,12 @@ export function isContractFtMember(
   return classifyStaffContractType(member.contractType) === 'ft'
 }
 
-/** Weekly hours for org metrics — PT/PT Sr prefer planner desired hours. */
-export function weeklyHoursForRole(
+/**
+ * Weekly hours for org metrics.
+ * PT/PT Sr prefer desired; FT floor = contract − management MT.
+ * Labor € still uses full pool via weeklyPayHoursForRole.
+ */
+export function weeklyHoursForRole (
   member: StaffOrgRosterMember,
   role?: StaffOrgRole | null,
 ): number {
@@ -50,12 +55,24 @@ export function weeklyHoursForRole(
     const desired = member.desiredWeeklyHours
     if (desired != null && Number.isFinite(desired) && desired > 0) return desired
   }
-  return member.weeklyContractHours ?? 0
+  return weeklyFloorHours(member) ?? member.weeklyContractHours ?? 0
 }
 
-/** Bediening revenue pot covers bediening + bar. */
+/** Paid weekly hours (full contract / desired — MT still paid). */
+export function weeklyPayHoursForRole (
+  member: StaffOrgRosterMember,
+  role?: StaffOrgRole | null,
+): number {
+  if (role === 'pt' || role === 'pt_sr') {
+    const desired = member.desiredWeeklyHours
+    if (desired != null && Number.isFinite(desired) && desired > 0) return desired
+  }
+  return weeklyHoursPool(member) ?? member.weeklyContractHours ?? 0
+}
+
+/** Keuken pot covers keuken + afwas; bediening pot covers bediening + bar. */
 export function revenueTeamForStaffTeam(team: StaffOrgTeam): 'keuken' | 'bediening' {
-  return team === 'keuken' ? 'keuken' : 'bediening'
+  return team === 'keuken' || team === 'afwas' ? 'keuken' : 'bediening'
 }
 
 export function monthlyContractLaborFromOrg(args: {

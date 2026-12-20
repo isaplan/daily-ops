@@ -1,7 +1,7 @@
 <template>
   <div
     ref="rootEl"
-    class="rounded-lg border-2 border-gray-900 bg-white p-4"
+    class="min-w-0 max-w-full overflow-hidden rounded-lg border-2 border-gray-900 bg-white p-4"
   >
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h2 class="text-sm font-semibold text-gray-900">
@@ -43,10 +43,13 @@
 
     <template v-else>
       <div v-if="viewMode === 'chart'" class="mb-4 flex flex-col gap-2">
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div
+          v-if="!hideMetricPicker"
+          class="flex flex-wrap items-center gap-1.5"
+        >
           <span class="mr-1 w-20 shrink-0 text-xs font-medium text-gray-500">Metrics</span>
           <button
-            v-for="m in METRIC_DEFS"
+            v-for="m in visibleMetricDefs"
             :key="m.key"
             type="button"
             class="rounded-full border-2 px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-opacity"
@@ -165,6 +168,23 @@
         </template>
       </DailyOpsChartExpandShell>
 
+      <div
+        v-if="viewMode === 'chart' && summarySections.length"
+        class="mt-4 space-y-3 border-t border-gray-200 pt-3"
+      >
+        <div
+          v-for="block in summarySections"
+          :key="block.title"
+        >
+          <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+            {{ block.title }}
+          </p>
+          <p class="mt-0.5 text-sm leading-relaxed text-gray-700">
+            {{ block.body }}
+          </p>
+        </div>
+      </div>
+
       <p
         v-if="viewMode === 'chart' && showOpsStacked"
         class="mt-2 text-[11px] text-gray-500"
@@ -220,10 +240,13 @@
 /**
  * @registry-id: PnlAnalyticsTrendChart
  * @created: 2026-08-11T12:55:00.000Z
- * @last-modified: 2026-08-11T14:55:00.000Z
+ * @last-modified: 2026-11-24T12:52:00.000Z
  * @description: Full sealed-P&L history chart — multi-metric side-by-side + stacked staff/hours
- * @last-fix: [2026-08-11] Multi-select metrics side-by-side (normalize mixed scales)
+ * @last-fix: [2026-11-24] min-w-0 overflow-hidden so wide SVG cannot blow page scroll
  * @adr-ref: ADR-022, ADR-004
+ * @exports-to:
+ * ✓ pages/daily-ops/finance/analytics.vue
+ * ✓ pages/daily-briefing/pnl.vue
  */
 import D3GroupedBarChart from '~/components/charts/D3GroupedBarChart.vue'
 import D3StackedBarChart from '~/components/charts/D3StackedBarChart.vue'
@@ -244,13 +267,19 @@ import {
   chartRollingMedianSeries,
   chartTrendSeries,
 } from '~/utils/dailyOpsStaffChartMedians'
+import type { PnlNarrativeSection } from '~/utils/pnlTopicNarrative'
 
 type MetricKey =
-  | 'revenue' | 'labor' | 'cogs' | 'fixed' | 'result'
+  | 'revenue' | 'revenue_food' | 'revenue_bev'
+  | 'labor' | 'labor_contract' | 'labor_flex' | 'labor_zzp' | 'labor_additional'
+  | 'cogs' | 'cogs_food' | 'cogs_bev' | 'fixed' | 'result'
   | 'labor_pct' | 'cogs_pct' | 'result_pct'
-  | 'staff' | 'hours'
+  | 'staff' | 'staff_ft' | 'staff_flex' | 'staff_zzp'
+  | 'hours' | 'labor_prod'
 
-type MetricScale = 'eur' | 'percent' | 'count' | 'hours'
+export type PnlAnalyticsMetricKey = MetricKey
+
+type MetricScale = 'eur' | 'percent' | 'count' | 'hours' | 'eur_per_hour'
 type ContractKey = 'ft' | 'pt' | 'zzp'
 
 type MetricDef = {
@@ -273,32 +302,75 @@ type TableRow = AccountingPnlAnalyticsPoint & {
 
 const METRIC_DEFS: MetricDef[] = [
   { key: 'revenue', label: 'Revenue', color: '#111827', scale: 'eur' },
+  { key: 'revenue_food', label: 'Rev food', color: '#374151', scale: 'eur' },
+  { key: 'revenue_bev', label: 'Rev bev', color: '#6b7280', scale: 'eur' },
   { key: 'labor', label: 'Staff costs', color: '#6366f1', scale: 'eur' },
+  { key: 'labor_contract', label: 'Contract', color: '#1d4ed8', scale: 'eur' },
+  { key: 'labor_flex', label: 'Flex', color: '#059669', scale: 'eur' },
+  { key: 'labor_zzp', label: 'ZZP', color: '#d97706', scale: 'eur' },
+  { key: 'labor_additional', label: 'Additional', color: '#7c3aed', scale: 'eur' },
   { key: 'cogs', label: 'COGS', color: '#dc2626', scale: 'eur' },
+  { key: 'cogs_food', label: 'COGS food', color: '#f87171', scale: 'eur' },
+  { key: 'cogs_bev', label: 'COGS bev', color: '#991b1b', scale: 'eur' },
   { key: 'fixed', label: 'Fixed', color: '#7c3aed', scale: 'eur' },
   { key: 'result', label: 'Net', color: '#5B9A6F', scale: 'eur' },
   { key: 'labor_pct', label: 'Staff %', color: '#4338ca', scale: 'percent' },
   { key: 'cogs_pct', label: 'COGS %', color: '#b91c1c', scale: 'percent' },
   { key: 'result_pct', label: 'Net %', color: '#3f6212', scale: 'percent' },
   { key: 'staff', label: 'Staff', color: '#d97706', scale: 'count' },
+  { key: 'staff_ft', label: 'FT', color: '#1d4ed8', scale: 'count' },
+  { key: 'staff_flex', label: 'Flex head', color: '#059669', scale: 'count' },
+  { key: 'staff_zzp', label: 'ZZP head', color: '#d97706', scale: 'count' },
   { key: 'hours', label: 'Hours', color: '#0f766e', scale: 'hours' },
+  { key: 'labor_prod', label: 'Labor €/h', color: '#0f766e', scale: 'eur_per_hour' },
 ]
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   series: AccountingPnlAnalyticsPoint[]
   staffSeries?: AccountingPnlAnalyticsStaffPoint[]
   venue?: string
   title: string
-}>()
+  /** When set, only these metric pills are offered. */
+  metricKeys?: MetricKey[]
+  /** Initial / locked active metrics (topic presets). */
+  initialMetrics?: MetricKey[]
+  /** Hide Metrics row (topic cards still show Overlay). */
+  hideMetricPicker?: boolean
+  /** Titled narrative blocks directly below the graph (Briefing). */
+  summarySections?: PnlNarrativeSection[]
+}>(), {
+  staffSeries: undefined,
+  venue: 'combined',
+  metricKeys: undefined,
+  initialMetrics: undefined,
+  hideMetricPicker: false,
+  summarySections: () => [],
+})
 
 const rootEl = ref<HTMLElement | null>(null)
 const viewMode = ref<'chart' | 'table'>('chart')
-const activeMetrics = ref(new Set<MetricKey>(['revenue']))
+const activeMetrics = ref(new Set<MetricKey>(
+  props.initialMetrics?.length ? props.initialMetrics : ['revenue'],
+))
 const activeAverages = ref(new Set<'trend' | 'median' | 'rolling'>(['trend', 'median']))
 const activeRolling = ref(new Set<string>(['12m']))
 const activeContracts = ref(new Set<ContractKey>(['ft', 'pt', 'zzp']))
 const rollingWindowLabels = ['3m', '6m', '12m'] as const
 const ROLLING_DAYS: Record<string, number> = { '3m': 90, '6m': 180, '12m': 365 }
+
+const visibleMetricDefs = computed(() => {
+  if (!props.metricKeys?.length) return METRIC_DEFS
+  const allow = new Set(props.metricKeys)
+  return METRIC_DEFS.filter((m) => allow.has(m.key))
+})
+
+watch(
+  () => props.initialMetrics?.join(',') ?? '',
+  () => {
+    if (!props.initialMetrics?.length) return
+    activeMetrics.value = new Set(props.initialMetrics)
+  },
+)
 
 const staffQuery = computed(() => ({ venue: props.venue ?? 'combined' }))
 const {
@@ -316,7 +388,19 @@ const {
 )
 
 function needsOps (key: MetricKey): boolean {
-  return key === 'staff' || key === 'hours'
+  return key === 'staff'
+    || key === 'staff_ft'
+    || key === 'staff_flex'
+    || key === 'staff_zzp'
+    || key === 'hours'
+    || key === 'labor_prod'
+}
+
+function metricsNeedOps (metrics: Set<MetricKey>): boolean {
+  for (const key of metrics) {
+    if (needsOps(key)) return true
+  }
+  return false
 }
 
 const soleOpsMetric = computed((): 'staff' | 'hours' | null => {
@@ -336,13 +420,39 @@ const usesSharedEurScale = computed(() => {
   return active.length > 0 && active.every((m) => m.scale === 'eur')
 })
 
+const usesSharedCountScale = computed(() => {
+  const active = activeMetricList.value
+  return active.length > 0 && active.every((m) => m.scale === 'count')
+})
+
 const effectiveNormalizeScale = computed(
-  () => !showOpsStacked.value && !usesSharedEurScale.value && activeMetrics.value.size > 0,
+  () => !showOpsStacked.value
+    && !usesSharedEurScale.value
+    && !usesSharedCountScale.value
+    && activeMetrics.value.size > 0
+    && !(activeMetricList.value.length === 1 && (
+      activeMetricList.value[0]!.scale === 'percent'
+      || activeMetricList.value[0]!.scale === 'eur_per_hour'
+      || activeMetricList.value[0]!.scale === 'hours'
+    )),
 )
 
-const showAverageControls = computed(
-  () => !showOpsStacked.value && activeMetrics.value.size === 1 && !effectiveNormalizeScale.value,
-)
+/** Overlay when active metrics share one scale (€, count, hours) or a single % / €/h. */
+const overlayMetrics = computed((): MetricDef[] => {
+  if (showOpsStacked.value) return []
+  const active = activeMetricList.value
+  if (!active.length) return []
+  if (active.every((m) => m.scale === 'eur')) return active
+  if (active.every((m) => m.scale === 'count')) return active
+  if (active.every((m) => m.scale === 'hours')) return active
+  if (active.length === 1) {
+    const scale = active[0]!.scale
+    if (scale === 'percent' || scale === 'eur_per_hour') return active
+  }
+  return []
+})
+
+const showAverageControls = computed(() => overlayMetrics.value.length > 0)
 
 const opsSeries = computed(
   () => opsPayload.value?.staff_series ?? props.staffSeries ?? [],
@@ -351,24 +461,24 @@ const opsSeries = computed(
 watch(
   activeMetrics,
   (metrics) => {
-    if ((metrics.has('staff') || metrics.has('hours')) && !opsPayload.value && !opsPending.value) {
+    if (metricsNeedOps(metrics) && !opsPayload.value && !opsPending.value) {
       void loadOps()
     }
   },
-  { deep: true },
+  { deep: true, immediate: true },
 )
 
 watch(
   () => props.venue,
   () => {
     clearOps()
-    if (activeMetrics.value.has('staff') || activeMetrics.value.has('hours')) void loadOps()
+    if (metricsNeedOps(activeMetrics.value)) void loadOps()
   },
 )
 
 const contractOptions: Array<{ id: ContractKey; label: string; color: string }> = [
-  { id: 'ft', label: "FT'er", color: '#1d4ed8' },
-  { id: 'pt', label: "PT'er", color: '#059669' },
+  { id: 'ft', label: 'FT', color: '#1d4ed8' },
+  { id: 'pt', label: 'Flex', color: '#059669' },
   { id: 'zzp', label: 'ZZP', color: '#d97706' },
 ]
 
@@ -380,8 +490,16 @@ const averageOptions = [
 
 const pnlTableColumns = [
   { id: 'revenue', label: 'Revenue', format: (r: TableRow) => formatAccountingPnlCompact(r.revenue) },
+  { id: 'revenue_food', label: 'Rev food', format: (r: TableRow) => formatAccountingPnlCompact(r.revenue_food) },
+  { id: 'revenue_bev', label: 'Rev bev', format: (r: TableRow) => formatAccountingPnlCompact(r.revenue_bev) },
   { id: 'labor', label: 'Staff €', format: (r: TableRow) => formatAccountingPnlCompact(r.labor) },
+  { id: 'labor_contract', label: 'Contract', format: (r: TableRow) => formatAccountingPnlCompact(r.labor_contract) },
+  { id: 'labor_flex', label: 'Flex', format: (r: TableRow) => formatAccountingPnlCompact(r.labor_flex) },
+  { id: 'labor_zzp', label: 'ZZP', format: (r: TableRow) => formatAccountingPnlCompact(r.labor_zzp) },
+  { id: 'labor_additional', label: 'Additional', format: (r: TableRow) => formatAccountingPnlCompact(r.labor_additional) },
   { id: 'cogs', label: 'COGS', format: (r: TableRow) => formatAccountingPnlCompact(r.cogs) },
+  { id: 'cogs_food', label: 'COGS food', format: (r: TableRow) => formatAccountingPnlCompact(r.cogs_food) },
+  { id: 'cogs_bev', label: 'COGS bev', format: (r: TableRow) => formatAccountingPnlCompact(r.cogs_bev) },
   { id: 'fixed', label: 'Fixed', format: (r: TableRow) => formatAccountingPnlCompact(r.fixed) },
   { id: 'result', label: 'Net', format: (r: TableRow) => formatAccountingPnlCompact(r.result) },
   {
@@ -390,20 +508,32 @@ const pnlTableColumns = [
     format: (r: TableRow) => (r.labor_pct != null ? `${r.labor_pct.toFixed(0)}%` : '—'),
   },
   { id: 'staff_count', label: 'Active', format: (r: TableRow) => String(r.staff_count ?? 0) },
+  { id: 'ft', label: 'FT', format: (r: TableRow) => String(r.ft ?? 0) },
+  { id: 'pt', label: 'Flex', format: (r: TableRow) => String(r.pt ?? 0) },
+  { id: 'zzp', label: 'ZZP', format: (r: TableRow) => String(r.zzp ?? 0) },
   { id: 'hours', label: 'Hours', format: (r: TableRow) => `${Math.round(r.hours ?? 0)}h` },
+  {
+    id: 'labor_prod',
+    label: 'Labor €/h',
+    format: (r: TableRow) => {
+      const h = r.hours ?? 0
+      if (h <= 0) return '—'
+      return `€${Math.round(r.revenue / h)}/h`
+    },
+  },
 ]
 
 const staffTableColumns = [
   { id: 'staff_count', label: 'Active', format: (r: TableRow) => String(r.staff_count ?? 0) },
-  { id: 'ft', label: "FT'er", format: (r: TableRow) => String(r.ft ?? 0) },
-  { id: 'pt', label: "PT'er", format: (r: TableRow) => String(r.pt ?? 0) },
+  { id: 'ft', label: 'FT', format: (r: TableRow) => String(r.ft ?? 0) },
+  { id: 'pt', label: 'Flex', format: (r: TableRow) => String(r.pt ?? 0) },
   { id: 'zzp', label: 'ZZP', format: (r: TableRow) => String(r.zzp ?? 0) },
 ]
 
 const hoursTableColumns = [
   { id: 'hours', label: 'Hours', format: (r: TableRow) => `${Math.round(r.hours ?? 0)}h` },
-  { id: 'hours_ft', label: "FT'er", format: (r: TableRow) => `${Math.round(r.hours_ft ?? 0)}h` },
-  { id: 'hours_pt', label: "PT'er", format: (r: TableRow) => `${Math.round(r.hours_pt ?? 0)}h` },
+  { id: 'hours_ft', label: 'FT', format: (r: TableRow) => `${Math.round(r.hours_ft ?? 0)}h` },
+  { id: 'hours_pt', label: 'Flex', format: (r: TableRow) => `${Math.round(r.hours_pt ?? 0)}h` },
   { id: 'hours_zzp', label: 'ZZP', format: (r: TableRow) => `${Math.round(r.hours_zzp ?? 0)}h` },
 ]
 
@@ -458,13 +588,22 @@ function rowMetricValue (row: TableRow, metric: MetricKey): number {
   if (metric === 'cogs_pct') return row.cogs_pct ?? 0
   if (metric === 'result_pct') return row.result_pct ?? 0
   if (metric === 'staff') return row.staff_count ?? 0
+  if (metric === 'staff_ft') return row.ft ?? 0
+  if (metric === 'staff_flex') return row.pt ?? 0
+  if (metric === 'staff_zzp') return row.zzp ?? 0
   if (metric === 'hours') return row.hours ?? 0
+  if (metric === 'labor_prod') {
+    const h = row.hours ?? 0
+    if (h <= 0) return 0
+    return Math.round((row.revenue / h) * 10) / 10
+  }
   return row[metric]
 }
 
 function formatMetricValue (n: number, metric: MetricKey): string {
   const def = metricDef(metric)
   if (def.scale === 'eur') return formatAccountingPnlCompact(n)
+  if (def.scale === 'eur_per_hour') return `€${Math.round(n)}/h`
   if (def.scale === 'percent') return `${n.toFixed(1)}%`
   if (def.scale === 'hours') return `${Math.round(n)}h`
   return String(Math.round(n))
@@ -481,7 +620,7 @@ function formatOpsTotal (n: number) {
 }
 
 function formatOpsSegment (value: number, key?: string) {
-  const label = key === 'ft' ? "FT'er" : key === 'pt' ? "PT'er" : key === 'zzp' ? 'ZZP' : ''
+  const label = key === 'ft' ? 'FT' : key === 'pt' ? 'Flex' : key === 'zzp' ? 'ZZP' : ''
   if (soleOpsMetric.value === 'hours') {
     const hours = Math.round(value)
     return label ? `${label} ${hours}h` : `${hours}h`
@@ -491,15 +630,6 @@ function formatOpsSegment (value: number, key?: string) {
 }
 
 const soleMetricKey = computed((): MetricKey => [...activeMetrics.value][0] ?? 'revenue')
-
-const metricSeries = computed(() => {
-  if (activeMetrics.value.size !== 1) return []
-  const metric = soleMetricKey.value
-  return tableRows.value.map((row) => ({
-    date: row.date,
-    value: rowMetricValue(row, metric),
-  }))
-})
 
 const barChartData = computed((): GroupedBarDataPoint[] => {
   if (showOpsStacked.value) return []
@@ -537,8 +667,8 @@ const visibleContractKeys = computed((): ContractKey[] =>
 )
 
 const contractKeyLabels: Record<ContractKey, string> = {
-  ft: "FT'er",
-  pt: "PT'er",
+  ft: 'FT',
+  pt: 'Flex',
   zzp: 'ZZP',
 }
 
@@ -569,8 +699,8 @@ const stackedChartData = computed((): StackedBarDataPoint[] => {
 })
 
 const chartTitle = computed(() => {
-  if (soleOpsMetric.value === 'staff') return 'Active staff — FT / PT / ZZP (unique per month)'
-  if (soleOpsMetric.value === 'hours') return 'Gewerkt hours — FT / PT / ZZP'
+  if (soleOpsMetric.value === 'staff') return 'Active staff — FT / Flex / ZZP (unique per month)'
+  if (soleOpsMetric.value === 'hours') return 'Gewerkt hours — FT / Flex / ZZP'
   if (activeMetrics.value.size === 1) {
     return `${metricDef(soleMetricKey.value).label} — all sealed months`
   }
@@ -602,75 +732,87 @@ function toggleContract (id: ContractKey) {
   activeContracts.value = next
 }
 
+function seriesForMetric (metric: MetricKey): Array<{ date: string; value: number }> {
+  return tableRows.value.map((row) => ({
+    date: row.date,
+    value: rowMetricValue(row, metric),
+  })).filter((p) => Number.isFinite(p.value))
+}
+
 const chartReferenceLines = computed((): GroupedBarReferenceLine[] => {
-  if (!showAverageControls.value) return []
-  const data = metricSeries.value.filter((p) => Number.isFinite(p.value))
+  const metrics = overlayMetrics.value
+  if (!metrics.length || !activeAverages.value.size) return []
+
   const lines: GroupedBarReferenceLine[] = []
-  if (!data.length || !activeAverages.value.size) return lines
+  const multi = metrics.length > 1
 
-  const metric = soleMetricKey.value
-  const def = metricDef(metric)
-  const formatTotal = (n: number) => formatMetricValue(n, metric)
-  const barColor = def.color
+  for (const def of metrics) {
+    const metric = def.key
+    const data = seriesForMetric(metric)
+    if (!data.length) continue
+    const formatTotal = (n: number) => formatMetricValue(n, metric)
+    const prefix = multi ? `${def.label} ` : ''
+    const barColor = def.color
 
-  if (activeAverages.value.has('trend')) {
-    const trend = chartTrendSeries(
-      data.filter((p) => p.value !== 0 || metric === 'result' || metric === 'result_pct'),
-    )
-    if (trend.points.length >= 2) {
-      const slopeLabel = def.scale === 'eur'
-        ? `${trend.slopePerBucket >= 0 ? '+' : ''}${formatAccountingPnlCompact(trend.slopePerBucket)}/mo`
-        : `${trend.slopePerBucket >= 0 ? '+' : ''}${trend.slopePerBucket.toFixed(def.scale === 'percent' ? 1 : 0)}${def.scale === 'percent' ? 'pp' : ''}/mo`
-      const style = referenceLineStyleForAverage('trend')
-      lines.push({
-        id: 'pnl-trend',
-        kind: 'series',
-        points: trend.points,
-        label: `${slopeLabel} · n=${trend.sampleCount}`,
-        color: referenceLineColor(barColor, 'trend'),
-        strokeWidth: style.strokeWidth,
-        dashArray: style.dashArray,
-        strokeLinecap: 'strokeLinecap' in style ? style.strokeLinecap : undefined,
-      })
+    if (activeAverages.value.has('trend')) {
+      const trend = chartTrendSeries(
+        data.filter((p) => p.value !== 0 || metric === 'result' || metric === 'result_pct'),
+      )
+      if (trend.points.length >= 2) {
+        const slopeLabel = def.scale === 'eur'
+          ? `${trend.slopePerBucket >= 0 ? '+' : ''}${formatAccountingPnlCompact(trend.slopePerBucket)}/mo`
+          : `${trend.slopePerBucket >= 0 ? '+' : ''}${trend.slopePerBucket.toFixed(1)}pp/mo`
+        const style = referenceLineStyleForAverage('trend')
+        lines.push({
+          id: `pnl-trend-${metric}`,
+          kind: 'series',
+          points: trend.points,
+          label: `${prefix}${slopeLabel} · n=${trend.sampleCount}`,
+          color: referenceLineColor(barColor, 'trend'),
+          strokeWidth: style.strokeWidth,
+          dashArray: style.dashArray,
+          strokeLinecap: 'strokeLinecap' in style ? style.strokeLinecap : undefined,
+        })
+      }
     }
-  }
 
-  if (activeAverages.value.has('median')) {
-    const stat = chartPeriodMedian(
-      data.filter((p) => p.value > 0 || metric === 'result' || metric === 'result_pct'),
-    )
-    if (stat.sampleCount > 0) {
-      const style = referenceLineStyleForAverage('median')
-      lines.push({
-        id: 'pnl-median',
-        kind: 'flat',
-        value: stat.median,
-        label: `Median ${formatTotal(stat.median)} · n=${stat.sampleCount}`,
-        color: referenceLineColor(barColor, 'median'),
-        strokeWidth: style.strokeWidth,
-        dashArray: style.dashArray,
-      })
+    if (activeAverages.value.has('median')) {
+      const stat = chartPeriodMedian(
+        data.filter((p) => p.value > 0 || metric === 'result' || metric === 'result_pct'),
+      )
+      if (stat.sampleCount > 0) {
+        const style = referenceLineStyleForAverage('median')
+        lines.push({
+          id: `pnl-median-${metric}`,
+          kind: 'flat',
+          value: stat.median,
+          label: `${prefix}Median ${formatTotal(stat.median)} · n=${stat.sampleCount}`,
+          color: referenceLineColor(barColor, 'median'),
+          strokeWidth: style.strokeWidth,
+          dashArray: style.dashArray,
+        })
+      }
     }
-  }
 
-  if (activeAverages.value.has('rolling')) {
-    for (const windowLabel of rollingWindowLabels) {
-      if (!activeRolling.value.has(windowLabel)) continue
-      const days = ROLLING_DAYS[windowLabel]!
-      const points = chartRollingMedianSeries(data, 'month', days)
-      const last = [...points].reverse().find((p) => Number.isFinite(p.value))
-      if (!last) continue
-      const style = referenceLineStyleForAverage('rolling')
-      lines.push({
-        id: `pnl-${windowLabel}`,
-        kind: 'series',
-        points,
-        label: `${windowLabel} ${formatTotal(last.value)}`,
-        color: referenceLineColor(barColor, 'rolling'),
-        strokeWidth: style.strokeWidth,
-        dashArray: style.dashArray,
-        strokeLinecap: 'strokeLinecap' in style ? style.strokeLinecap : undefined,
-      })
+    if (activeAverages.value.has('rolling')) {
+      for (const windowLabel of rollingWindowLabels) {
+        if (!activeRolling.value.has(windowLabel)) continue
+        const days = ROLLING_DAYS[windowLabel]!
+        const points = chartRollingMedianSeries(data, 'month', days)
+        const last = [...points].reverse().find((p) => Number.isFinite(p.value))
+        if (!last) continue
+        const style = referenceLineStyleForAverage('rolling')
+        lines.push({
+          id: `pnl-${windowLabel}-${metric}`,
+          kind: 'series',
+          points,
+          label: `${prefix}${windowLabel} ${formatTotal(last.value)}`,
+          color: referenceLineColor(barColor, 'rolling'),
+          strokeWidth: style.strokeWidth,
+          dashArray: style.dashArray,
+          strokeLinecap: 'strokeLinecap' in style ? style.strokeLinecap : undefined,
+        })
+      }
     }
   }
 

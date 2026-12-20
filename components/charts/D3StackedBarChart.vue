@@ -1,6 +1,16 @@
 <template>
-  <div ref="scrollRef" class="w-full h-full min-h-[280px] overflow-x-auto">
-    <svg ref="svgRef" :width="svgWidth" :height="height" class="font-sans"></svg>
+  <div class="relative w-full h-full min-h-[280px]">
+    <div ref="scrollRef" class="h-full w-full overflow-x-auto">
+      <svg ref="svgRef" :width="svgWidth" :height="height" class="font-sans" />
+    </div>
+    <!-- Sticky Y-axis: stays visible when bars scroll horizontally -->
+    <svg
+      ref="yAxisRef"
+      class="pointer-events-none absolute left-0 top-0 bg-white"
+      :width="margin.left"
+      :height="height"
+      aria-hidden="true"
+    />
   </div>
 </template>
 
@@ -62,9 +72,18 @@ const props = withDefaults(
 )
 
 const svgRef = ref<SVGSVGElement | null>(null)
+const yAxisRef = ref<SVGSVGElement | null>(null)
 const scrollRef = ref<HTMLDivElement | null>(null)
 
 const svgWidth = computed(() => Math.max(props.data.length * 48, props.width))
+
+function formatYTick(d: d3.NumberValue): string {
+  const n = Number(d)
+  if (!Number.isFinite(n)) return ''
+  if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (Math.abs(n) >= 1000) return `${Math.round(n / 1000)}k`
+  return String(Math.round(n))
+}
 
 function stackTotal(row: StackedBarDataPoint): number {
   return props.keys.reduce((sum, key) => sum + (Number(row[key]) || 0), 0)
@@ -310,6 +329,20 @@ function createChart() {
       .text(ref.label)
   }
 
+  // Horizontal grid (ticks live on sticky overlay so scroll doesn't hide them)
+  g.append('g')
+    .attr('class', 'y-grid')
+    .call(
+      d3.axisLeft(yScale)
+        .ticks(6)
+        .tickSize(-innerWidth)
+        .tickFormat(() => ''),
+    )
+    .selectAll('line')
+    .attr('stroke', '#e5e7eb')
+    .attr('stroke-dasharray', '2,2')
+  g.select('.y-grid .domain').attr('stroke', 'none')
+
   g.append('g')
     .attr('transform', `translate(0,${innerHeight})`)
     .call(
@@ -322,13 +355,22 @@ function createChart() {
         ),
     )
     .selectAll('text')
-    .attr('class', 'text-[10px]')
+    .attr('class', 'fill-gray-600 text-[10px]')
     .attr('transform', 'rotate(-35)')
     .style('text-anchor', 'end')
     .attr('dx', '-0.4em')
     .attr('dy', '0.2em')
 
-  g.append('g').call(d3.axisLeft(yScale).ticks(6)).attr('class', 'text-xs')
+  if (yAxisRef.value) {
+    const ySvg = d3.select(yAxisRef.value)
+    ySvg.selectAll('*').remove()
+    const yG = ySvg
+      .append('g')
+      .attr('transform', `translate(${props.margin.left},${props.margin.top})`)
+    const yAxis = yG.call(d3.axisLeft(yScale).ticks(6).tickFormat(formatYTick))
+    yAxis.selectAll('text').attr('class', 'fill-gray-700 text-[10px] font-medium')
+    yAxis.selectAll('line, path').attr('stroke', '#9ca3af')
+  }
 
   if (!props.hideLegend) {
     const legend = g.append('g').attr('transform', `translate(0,${-10})`)

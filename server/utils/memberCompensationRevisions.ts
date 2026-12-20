@@ -1,9 +1,9 @@
 /**
  * @registry-id: memberCompensationRevisions
  * @created: 2026-05-16T12:00:00.000Z
- * @last-modified: 2026-08-05T00:05:00.000Z
+ * @last-modified: 2026-11-30T17:30:00.000Z
  * @description: Open/close compensation revision intervals on members (forward-only, idempotent)
- * @last-fix: [2026-08-05] ADR-020: cost_per_hour / resolveCostPerHour feeds employer loaded_cost SSOT
+ * @last-fix: [2026-11-30] PT/nul-uren cost = hourly × 1.05 (payroll fee)
  *
  * @architecture-ref: ARCHITECTURE.md#5-business-rules
  * @adr-ref: ADR-001, ADR-002, ADR-005, ADR-020
@@ -11,6 +11,7 @@
  * @exports-to:
  * ✓ server/services/dataMappingService.ts
  * ✓ server/api/members/[id].put.ts
+ * ✓ server/utils/staffOrg/seedRosterFromMembers.ts
  */
 
 import { ObjectId, type Db } from 'mongodb'
@@ -23,7 +24,8 @@ import type {
 } from '../../types/member-compensation'
 import { resolveLeerlingInboxWages } from '../../utils/dailyOpsLeerlingWageFallback'
 
-const NUL_UREN_RATIO = 1.56
+/** PT / nul-uren: payrolled — bureau fee only (not FT employer load). */
+export const NUL_UREN_PAYROLL_RATIO = 1.05
 
 export function isNulUrenContract(contractType: string): boolean {
   return /nul\s*uren/i.test(String(contractType ?? ''))
@@ -46,8 +48,8 @@ export function resolveCostModel(
   costPerHour: number | null
 ): CompensationCostModel {
   if (isZzpContract(contractType) && hourlyRate != null) return 'zzp_invoice'
+  if (isNulUrenContract(contractType) && hourlyRate != null) return 'nul_uren_payroll_1_05'
   if (costPerHour != null) return 'stored_cph'
-  if (isNulUrenContract(contractType) && hourlyRate != null) return 'nul_uren_1_36'
   return 'manual'
 }
 
@@ -57,8 +59,11 @@ export function resolveCostPerHour(
   costPerHour: number | null
 ): number | null {
   if (isZzpContract(contractType)) return hourlyRate
+  // PT / nul-uren: always wage + 5% payroll fee (ignore legacy ×1.56 stored cph).
+  if (isNulUrenContract(contractType) && hourlyRate != null) {
+    return Math.round(hourlyRate * NUL_UREN_PAYROLL_RATIO * 100) / 100
+  }
   if (costPerHour != null) return costPerHour
-  if (isNulUrenContract(contractType) && hourlyRate != null) return hourlyRate * NUL_UREN_RATIO
   return hourlyRate
 }
 

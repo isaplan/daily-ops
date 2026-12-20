@@ -56,8 +56,16 @@ export type AccountingPnlVenueMeta = {
 export const ACCOUNTING_PNL_VENUES: AccountingPnlVenueMeta[] = [
   { id: 'vkb', label: 'Van Kinsbergen', shortLabel: 'VKB' },
   { id: 'bea', label: 'Bar Bea', shortLabel: 'BEA' },
+  /** Sold — kept for sealed history / seed; hide from UI via ACCOUNTING_PNL_ACTIVE_VENUE_IDS. */
   { id: 'lat', label: "l'Amour Toujours", shortLabel: 'LAT' },
 ]
+
+/** Venues shown in Daily Ops UI (LAT sold). Full ACCOUNTING_PNL_VENUES still used for Mongo seal/seed. */
+export const ACCOUNTING_PNL_ACTIVE_VENUE_IDS: AccountingPnlVenueId[] = ['vkb', 'bea']
+
+export const ACCOUNTING_PNL_ACTIVE_VENUES: AccountingPnlVenueMeta[] = ACCOUNTING_PNL_VENUES.filter(
+  (v) => ACCOUNTING_PNL_ACTIVE_VENUE_IDS.includes(v.id),
+)
 
 /** Maps Daily Ops Mongo locationId → accounting P&L venue id (order matches DAILY_OPS_PROFIT_VENUE_LOCATIONS). */
 export const ACCOUNTING_PNL_LOCATION_ID_TO_VENUE: Record<string, AccountingPnlVenueId> = {
@@ -220,7 +228,7 @@ const MONTHLY_2025: Record<AccountingPnlVenueId, PnlTuple[]> = {
   ],
 }
 
-/** Jan–Jul 2026 monthly — [revenue, cogs, labor, fixed, result]. Jul BEA/LAT placeholders until Analyse fill. */
+/** Jan–Sep 2026 monthly — [revenue, cogs, labor, fixed, result]. Jul–Sep BEA/LAT placeholders until Analyse fill. */
 const MONTHLY_2026: Record<AccountingPnlVenueId, PnlTuple[]> = {
   vkb: [
     [113144, 44847, 65533, 41901, -39137],
@@ -229,7 +237,9 @@ const MONTHLY_2026: Record<AccountingPnlVenueId, PnlTuple[]> = {
     [173806, 58310, 57691, 46315, 11490],
     [159724, 52648, 70951, 46753, -10628],
     [161342, 57166, 72935, 48179, -16938],
-    [174780, 53969, 58528, 41351, 20932],
+    [174781, 53970, 58528, 41181, 20102],
+    [152966, 53732, 68137, 39643, -8546],
+    [128652, 43543, 50551, 40177, -5619],
   ],
   bea: [
     [92241, 30687, 36091, 36902, -11439],
@@ -238,7 +248,9 @@ const MONTHLY_2026: Record<AccountingPnlVenueId, PnlTuple[]> = {
     [166792, 54832, 43523, 41801, 26636],
     [144408, 44949, 49093, 49416, 950],
     [122032, 43463, 49888, 40966, -12285],
-    [0, 0, 0, 0, 0],
+    [138055, 46067, 39775, 41067, 11146],
+    [121861, 39599, 36368, 37400, 8494],
+    [114688, 39080, 37268, 39696, -1356],
   ],
   lat: [
     [85081, 28120, 45116, 48402, -36557],
@@ -247,6 +259,8 @@ const MONTHLY_2026: Record<AccountingPnlVenueId, PnlTuple[]> = {
     [94860, 29698, 54714, 46220, -35772],
     [80295, 36098, 51833, 45364, -53000],
     [61667, 23743, 36889, 37576, -36541],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0],
   ],
 }
@@ -303,12 +317,12 @@ function monthlyForYear (year: AccountingPnlYear): Record<AccountingPnlVenueId, 
 }
 
 export function accountingPnlYearLabel (year: AccountingPnlYear): string {
-  if (year === 2026) return '2026 (Jan–Jul YTD)'
+  if (year === 2026) return '2026 (Jan–Sep YTD)'
   return String(year)
 }
 
 export function accountingPnlMonthsForYear (year: AccountingPnlYear): number[] {
-  if (year === 2026) return [1, 2, 3, 4, 5, 6, 7]
+  if (year === 2026) return [1, 2, 3, 4, 5, 6, 7, 8, 9]
   return Array.from({ length: 12 }, (_, i) => i + 1)
 }
 

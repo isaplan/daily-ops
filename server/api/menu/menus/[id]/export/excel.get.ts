@@ -1,51 +1,24 @@
 /**
  * @registry-id: menuExcelExport
  * @created: 2026-03-02T00:00:00.000Z
- * @last-modified: 2026-03-02T00:00:00.000Z
- * @description: GET /api/menu/menus/[id]/export/excel - export menu to Excel workbook
- * @last-fix: [2026-03-02] Created as part of menu builder restructuring
+ * @last-modified: 2026-09-24T09:20:00.000Z
+ * @description: GET /api/menu/menus/[id]/export/excel — V2-aware Excel export
+ * @last-fix: [2026-09-24] Use buildPrintedMenuExport; honor printedOnly + menuSectionsV2
+ *
  * @exports-to:
- * ✓ nuxt-app/pages/daily-menu-products/menu-builder/[id].vue => Exports menu to Excel file
+ * ✓ pages/daily-menu-products/menu-builder-v2/[id].vue
+ * ✓ pages/daily-menu-products/menu-builder/[id].vue
  */
+
 import { ObjectId } from 'mongodb'
 import * as XLSX from 'xlsx'
-import { getMenusCollection } from '../../../../../utils/db'
-import { getMenuItemsCollection } from '../../../../../utils/db'
-
-const SECTION_LABELS: Record<string, string> = {
-  drinks: 'Drinks',
-  diner: 'Diner',
-  snacks: 'Snacks',
-  dessert: 'Dessert',
-  coursesMenu: 'Courses',
-}
-
-function getSectionsForExport(menu: { menuSections?: Array<{ id: string; name: string; productIds: string[] }>; sections?: Record<string, string[]> }): Array<{ name: string; productIds: string[] }> {
-  if (menu.menuSections?.length) {
-    return menu.menuSections.map((s) => ({ name: s.name, productIds: s.productIds || [] }))
-  }
-  const leg = menu.sections as Record<string, string[]> | undefined
-  if (!leg) return []
-  return Object.keys(SECTION_LABELS).map((key) => ({
-    name: SECTION_LABELS[key],
-    productIds: leg[key] || [],
-  }))
-}
-
-function productDisplayName(item: { data?: Record<string, unknown>; name?: string }): string {
-  if (!item) return '–'
-  const d = item.data
-  if (d && typeof d === 'object') {
-    const keys = ['Product Kinsbergen', 'Product', 'Name', 'name']
-    for (const k of keys) {
-      const v = d[k]
-      if (v !== undefined && v !== null && String(v).trim()) return String(v).trim()
-    }
-    const first = Object.values(d).find((v) => v != null && String(v).trim())
-    if (first != null) return String(first).trim().slice(0, 100)
-  }
-  return item.name ?? '–'
-}
+import { getMenusCollection, getMenuItemsCollection } from '../../../../../utils/db'
+import {
+  buildPrintedMenuExport,
+  collectProductIdsFromMenu,
+  type MenuItemLookup,
+} from '../../../../../utils/buildPrintedMenuExport'
+import type { Menu } from '../../../../../../types/menuItem'
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
@@ -57,44 +30,49 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Menu not found' })
   }
 
+  const query = getQuery(event)
+  const printedOnly = query.printedOnly === 'true' || query.printedOnly === '1'
+
   const menusColl = await getMenusCollection()
-  const menu = await menusColl.findOne({ _id: oid })
+  const menu = (await menusColl.findOne({ _id: oid })) as Menu | null
   if (!menu) throw createError({ statusCode: 404, statusMessage: 'Menu not found' })
 
+  const productIds = collectProductIdsFromMenu(menu)
   const itemsColl = await getMenuItemsCollection()
-  const sectionsForExport = getSectionsForExport(menu)
-  const allIds = new Set<string>()
-  for (const s of sectionsForExport) {
-    for (const id of s.productIds) allIds.add(id)
-  }
-  const itemsList = allIds.size
-    ? await itemsColl.find({ _id: { $in: Array.from(allIds).map((id) => new ObjectId(id)) } }).toArray()
+  const itemsList = productIds.length
+    ? await itemsColl
+        .find({ _id: { $in: productIds.map((pid) => new ObjectId(pid)) } })
+        .toArray()
     : []
-  const itemsById: Record<string, { data?: Record<string, unknown>; name?: string }> = {}
+  const itemsById: Record<string, MenuItemLookup> = {}
   for (const doc of itemsList) {
     const sid = doc._id?.toString()
     if (sid) itemsById[sid] = doc
   }
 
-  const rows: string[][] = [['Section', 'Product']]
-  for (const s of sectionsForExport) {
-    for (const productId of s.productIds) {
-      const name = productDisplayName(itemsById[productId] || {})
-      rows.push([s.name, name])
-    }
+  const payload = buildPrintedMenuExport(menu, itemsById, printedOnly)
+  const rows: (string | number)[][] = [['Section', 'Subsection', 'Product', 'Price inc VAT']]
+  for (const line of payload.lines) {
+    rows.push([
+      line.sectionName,
+      line.subsectionName ?? '',
+      line.displayName,
+      line.priceIncVat ?? '',
+    ])
   }
 
   const ws = XLSX.utils.aoa_to_sheet(rows)
   const wb = XLSX.utils.book_new()
-  const sheetName = String((menu.name as string) || 'Menu').slice(0, 31)
+  const sheetName = String(menu.name || 'Menu').slice(0, 31)
   XLSX.utils.book_append_sheet(wb, ws, sheetName)
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })
 
+  const suffix = printedOnly ? '-printed' : ''
   setResponseHeader(event, 'Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   setResponseHeader(
     event,
     'Content-Disposition',
-    `attachment; filename="${encodeURIComponent(String(menu.name || 'menu'))}.xlsx"`
+    `attachment; filename="${encodeURIComponent(String(menu.name || 'menu'))}${suffix}.xlsx"`
   )
   return buf
 })

@@ -1,14 +1,16 @@
 /**
  * @registry-id: staffOrgScenarioRepo
  * @created: 2026-07-22T18:00:00.000Z
- * @last-modified: 2026-08-13T14:15:00.000Z
+ * @last-modified: 2026-11-30T19:10:00.000Z
  * @description: Mongo CRUD for staff_org_scenarios
- * @last-fix: [2026-08-13] Keep need-* TBD placements without org assignment
+ * @last-fix: [2026-11-30] Ensure org rows for every placement team before prune
  * @adr-ref: ADR-016
  *
  * @exports-to:
  * ✓ server/api/staff-org/scenarios/*
  * ✓ utils/staffOrg/locationTargets.ts
+ * ✓ utils/staffOrg/monthPlan.ts
+ * ✓ utils/staffOrg/dayPhases.ts
  */
 
 import type { Db } from 'mongodb'
@@ -26,7 +28,9 @@ import type {
   StaffOrgScenarioStatus,
   StaffOrgSlot,
   StaffOrgTeam,
+  StaffOrgLocationDayPhases,
   StaffOrgVenue,
+  StaffOrgVenueMonthPlan,
   StaffOrgWeekday,
 } from '~/types/staff-org'
 import { seedRosterFromMembers } from '~/server/utils/staffOrg/seedRosterFromMembers'
@@ -34,21 +38,25 @@ import {
   dedupeOrgAssignments,
   mergeOrgAssignmentsFromRoster,
   rebuildOrgAssignmentsFromRoster,
+  roleFromContractType,
 } from '~/utils/staffOrg/seedOrgAssignments'
 import { defaultStaffOrgVenues, normalizeStaffOrgVenues } from '~/utils/staffOrg/defaultVenues'
 import {
   defaultLocationTargets,
   normalizeLocationTargets,
 } from '~/utils/staffOrg/locationTargets'
+import { normalizeMonthPlans } from '~/utils/staffOrg/monthPlan'
+import { normalizeLocationDayPhases } from '~/utils/staffOrg/dayPhases'
+import { buildOpeningSlotHours } from '~/utils/staffOrg/buildOpeningSlots'
 import { DAILY_OPS_VENUE_OPENING_HOURS } from '~/utils/dailyOpsVenueOpeningHours'
 import { applyPlannerDayNameDefaults } from '~/utils/staffOrg/contractHours'
 import { isNeedMemberId } from '~/utils/staffOrg/rosterPlaceholders'
 
 /** Bump when org seed rules change (home-location placement, PT/ZZP). */
-const ORG_SEED_VERSION = 8
+const ORG_SEED_VERSION = 9
 
 const COLLECTION = 'staff_org_scenarios'
-const ALL_TEAMS: StaffOrgTeam[] = ['bediening', 'keuken', 'bar']
+const ALL_TEAMS: StaffOrgTeam[] = ['afwas', 'bediening', 'keuken', 'bar']
 const ALL_ROLES = ['manager', 'floor_manager', 'ft', 'pt_sr', 'pt', 'zzp'] as const
 const EXEC_AREAS: StaffOrgExecutiveArea[] = ['general', 'keuken', 'operations']
 
@@ -139,6 +147,90 @@ function placementsForOrg(
   })
 }
 
+/**
+ * FT may split the week across teams (bar + bediening). Before placementsForOrg,
+ * ensure an org row exists for every real placement team so a partial org patch
+ * cannot wipe the rest of the week.
+ */
+function ensureOrgForPlacements(
+  orgAssignments: StaffOrgAssignment[],
+  placements: StaffOrgPlacement[],
+  roster: StaffOrgRosterMember[],
+): StaffOrgAssignment[] {
+  const rosterById = new Map(roster.map((m) => [m.memberId, m]))
+  let next = [...orgAssignments]
+  let changed = false
+  for (const p of placements) {
+    if (isNeedMemberId(p.memberId)) continue
+    const key = `${p.memberId}|${p.locationId}|${p.team}`
+    if (next.some((a) => `${a.memberId}|${a.locationId}|${a.team}` === key)) continue
+    const member = rosterById.get(p.memberId)
+    next.push({
+      memberId: p.memberId,
+      locationId: p.locationId,
+      team: p.team,
+      role: roleFromContractType(member?.contractType ?? ''),
+    })
+    changed = true
+  }
+  return changed ? dedupeOrgAssignments(next) : orgAssignments
+}
+
+/** Move Afwas* cards off Keuken onto the Afwas RosterPlanner lane. */
+function migrateAfwasLane (
+  roster: StaffOrgRosterMember[],
+  orgAssignments: StaffOrgAssignment[],
+  placements: StaffOrgPlacement[],
+): {
+  roster: StaffOrgRosterMember[]
+  orgAssignments: StaffOrgAssignment[]
+  placements: StaffOrgPlacement[]
+} {
+  const afwasMembers = roster.filter(
+    (m) => /^afwas\b/i.test(m.name) || m.teamHint === 'afwas',
+  )
+  const afwasIds = new Set(afwasMembers.map((m) => m.memberId))
+  if (!afwasIds.size) {
+    return { roster, orgAssignments, placements }
+  }
+  const nextRoster = roster.map((m) =>
+    afwasIds.has(m.memberId) ? { ...m, teamHint: 'afwas' as const } : m,
+  )
+  let nextOrg = orgAssignments.map((a) =>
+    afwasIds.has(a.memberId) && a.team === 'keuken'
+      ? { ...a, team: 'afwas' as const }
+      : a,
+  )
+  // Ensure each Afwas card has an afwas org row at home (so lane drops stick).
+  for (const m of afwasMembers) {
+    const loc = m.homeLocationId?.trim()
+    if (!loc) continue
+    const has = nextOrg.some(
+      (a) => a.memberId === m.memberId && a.locationId === loc && a.team === 'afwas',
+    )
+    if (has) continue
+    nextOrg = nextOrg.filter(
+      (a) => !(a.memberId === m.memberId && a.locationId === loc && a.team === 'keuken'),
+    )
+    nextOrg.push({
+      memberId: m.memberId,
+      locationId: loc,
+      team: 'afwas',
+      role: 'zzp',
+    })
+  }
+  const nextPlacements = placements.map((p) =>
+    afwasIds.has(p.memberId) && p.team === 'keuken'
+      ? { ...p, team: 'afwas' as const }
+      : p,
+  )
+  return {
+    roster: nextRoster,
+    orgAssignments: nextOrg,
+    placements: nextPlacements,
+  }
+}
+
 function serialize(doc: Record<string, unknown>): StaffOrgScenario {
   const id = doc._id instanceof ObjectId ? doc._id.toHexString() : String(doc._id)
   const roster = applyPlannerDayNameDefaults(
@@ -172,6 +264,10 @@ function serialize(doc: Record<string, unknown>): StaffOrgScenario {
   // Executive staff leave venue org
   const execIds = new Set(executiveAssignments.map((e) => e.memberId))
   orgAssignments = orgAssignments.filter((a) => !execIds.has(a.memberId))
+  let placements = Array.isArray(doc.placements)
+    ? (doc.placements as StaffOrgPlacement[]).filter((p) => !closedIds.has(p.locationId))
+    : []
+  const migrated = migrateAfwasLane(roster, orgAssignments, placements)
   return {
     _id: id,
     name: String(doc.name ?? ''),
@@ -181,11 +277,18 @@ function serialize(doc: Record<string, unknown>): StaffOrgScenario {
     venues,
     locationRules: Array.isArray(doc.locationRules) ? (doc.locationRules as StaffOrgLocationRule[]) : [],
     locationTargets: normalizeLocationTargets(doc.locationTargets),
-    placements: Array.isArray(doc.placements)
-      ? (doc.placements as StaffOrgPlacement[]).filter((p) => !closedIds.has(p.locationId))
-      : [],
-    roster,
-    orgAssignments,
+    monthPlans: normalizeMonthPlans(
+      doc.monthPlans as StaffOrgVenueMonthPlan[] | undefined,
+      venues.map((v) => v.locationId),
+    ),
+    locationDayPhases: normalizeLocationDayPhases(
+      doc.locationDayPhases as StaffOrgLocationDayPhases[] | undefined,
+      venues.map((v) => v.locationId),
+      buildOpeningSlotHours(),
+    ),
+    placements: migrated.placements,
+    roster: migrated.roster,
+    orgAssignments: migrated.orgAssignments,
     executiveAssignments,
     inactiveMemberIds,
     hiddenMemberIds,
@@ -234,6 +337,12 @@ export async function createStaffOrgScenario(
     venues,
     locationRules: defaultRules(),
     locationTargets: defaultLocationTargets(),
+    monthPlans: normalizeMonthPlans(null, venues.map((v) => v.locationId)),
+    locationDayPhases: normalizeLocationDayPhases(
+      null,
+      venues.map((v) => v.locationId),
+      buildOpeningSlotHours(),
+    ),
     placements: [] as StaffOrgPlacement[],
     roster,
     orgAssignments,
@@ -332,12 +441,19 @@ export type StaffOrgRosterDesiredDaysPatch = {
   desiredWeeklyDays: number | null
 }
 
+export type StaffOrgRosterManagementHoursPatch = {
+  memberId: string
+  managementWeeklyHours: number | null
+}
+
 export type StaffOrgScenarioPatch = {
   name?: string
   status?: StaffOrgScenarioStatus
   venues?: StaffOrgVenue[]
   locationRules?: StaffOrgLocationRule[]
   locationTargets?: StaffOrgLocationTargets[]
+  monthPlans?: StaffOrgVenueMonthPlan[]
+  locationDayPhases?: StaffOrgLocationDayPhases[]
   placements?: StaffOrgPlacement[]
   orgAssignments?: StaffOrgAssignment[]
   executiveAssignments?: StaffOrgExecutiveAssignment[]
@@ -348,6 +464,8 @@ export type StaffOrgScenarioPatch = {
   rosterDesiredHours?: StaffOrgRosterDesiredHoursPatch[]
   /** Merge planner days/week onto scenario roster (by memberId). */
   rosterDesiredDays?: StaffOrgRosterDesiredDaysPatch[]
+  /** Merge FT management / MT hours onto scenario roster (by memberId). */
+  rosterManagementHours?: StaffOrgRosterManagementHoursPatch[]
   refreshRoster?: boolean
 }
 
@@ -389,6 +507,25 @@ function mergeDesiredDaysOntoRoster (
   })
 }
 
+function mergeManagementHoursOntoRoster (
+  roster: StaffOrgRosterMember[],
+  patches: StaffOrgRosterManagementHoursPatch[],
+): StaffOrgRosterMember[] {
+  if (!patches.length) return roster
+  const byId = new Map(
+    patches.map((p) => [
+      p.memberId,
+      p.managementWeeklyHours == null || !Number.isFinite(p.managementWeeklyHours)
+        ? null
+        : Math.max(0, Math.round(Number(p.managementWeeklyHours) * 10) / 10),
+    ]),
+  )
+  return roster.map((m) => {
+    if (!byId.has(m.memberId)) return m
+    return { ...m, managementWeeklyHours: byId.get(m.memberId) ?? null }
+  })
+}
+
 function preserveDesiredHoursFromExisting(
   next: StaffOrgRosterMember[],
   existing: StaffOrgRosterMember[],
@@ -403,7 +540,12 @@ function preserveDesiredHoursFromExisting(
       .filter((m) => m.desiredWeeklyDays !== undefined)
       .map((m) => [m.memberId, m.desiredWeeklyDays as number | null]),
   )
-  if (!prevH.size && !prevD.size) return applyPlannerDayNameDefaults(next)
+  const prevM = new Map(
+    existing
+      .filter((m) => m.managementWeeklyHours != null && Number.isFinite(m.managementWeeklyHours))
+      .map((m) => [m.memberId, m.managementWeeklyHours as number]),
+  )
+  if (!prevH.size && !prevD.size && !prevM.size) return applyPlannerDayNameDefaults(next)
   return applyPlannerDayNameDefaults(next.map((m) => {
     let out = m
     const hours = prevH.get(m.memberId)
@@ -411,6 +553,8 @@ function preserveDesiredHoursFromExisting(
     if (prevD.has(m.memberId)) {
       out = { ...out, desiredWeeklyDays: prevD.get(m.memberId) ?? null }
     }
+    const mt = prevM.get(m.memberId)
+    if (mt != null) out = { ...out, managementWeeklyHours: mt }
     return out
   }))
 }
@@ -447,6 +591,20 @@ export async function patchStaffOrgScenario(
     ? normalizeStaffOrgVenues(patch.venues)
     : normalizeStaffOrgVenues(existing.venues)
   if (Array.isArray(patch.venues)) $set.venues = venues
+
+  if (Array.isArray(patch.monthPlans)) {
+    $set.monthPlans = normalizeMonthPlans(
+      patch.monthPlans,
+      venues.map((v) => v.locationId),
+    )
+  }
+  if (Array.isArray(patch.locationDayPhases)) {
+    $set.locationDayPhases = normalizeLocationDayPhases(
+      patch.locationDayPhases,
+      venues.map((v) => v.locationId),
+      buildOpeningSlotHours(),
+    )
+  }
 
   const closedIds = new Set(venues.filter((v) => v.status === 'closed').map((v) => v.locationId))
 
@@ -529,6 +687,7 @@ export async function patchStaffOrgScenario(
   } else if (
     (Array.isArray(patch.rosterDesiredHours) && patch.rosterDesiredHours.length > 0)
     || (Array.isArray(patch.rosterDesiredDays) && patch.rosterDesiredDays.length > 0)
+    || (Array.isArray(patch.rosterManagementHours) && patch.rosterManagementHours.length > 0)
   ) {
     let existingRoster = Array.isArray(existing.roster)
       ? (existing.roster as StaffOrgRosterMember[])
@@ -538,6 +697,9 @@ export async function patchStaffOrgScenario(
     }
     if (Array.isArray(patch.rosterDesiredDays) && patch.rosterDesiredDays.length > 0) {
       existingRoster = mergeDesiredDaysOntoRoster(existingRoster, patch.rosterDesiredDays)
+    }
+    if (Array.isArray(patch.rosterManagementHours) && patch.rosterManagementHours.length > 0) {
+      existingRoster = mergeManagementHoursOntoRoster(existingRoster, patch.rosterManagementHours)
     }
     $set.roster = existingRoster
   }
@@ -556,6 +718,16 @@ export async function patchStaffOrgScenario(
     || Array.isArray(patch.executiveAssignments)
     || patch.refreshRoster
   ) {
+    const rosterForOrg = Array.isArray($set.roster)
+      ? ($set.roster as StaffOrgRosterMember[])
+      : Array.isArray(existing.roster)
+        ? (existing.roster as StaffOrgRosterMember[])
+        : []
+    const orgBefore = orgAssignments
+    orgAssignments = ensureOrgForPlacements(orgAssignments, placements, rosterForOrg)
+    if (orgAssignments !== orgBefore) {
+      $set.orgAssignments = orgAssignments
+    }
     placements = placementsForOrg(placements, orgAssignments, inactive)
       .filter((p) => !closedIds.has(p.locationId))
     $set.placements = placements

@@ -1,9 +1,9 @@
 /**
  * @registry-id: api/staff-org/scenarios/[id].patch
  * @created: 2026-07-22T18:00:00.000Z
- * @last-modified: 2026-07-28T16:35:00.000Z
+ * @last-modified: 2026-11-26T19:00:00.000Z
  * @description: PATCH /api/staff-org/scenarios/:id — name/status/rules/placements/org
- * @last-fix: [2026-07-28] Accepts rosterDesiredHours for PT / PT Sr
+ * @last-fix: [2026-11-26] locationDayPhases + seed open from schedule
  * @adr-ref: ADR-016
  */
 
@@ -13,7 +13,8 @@ import {
   type StaffOrgScenarioPatch,
 } from '~/server/utils/staffOrg/scenarioRepo'
 import { buildOpeningSlotHours } from '~/server/utils/staffOrg/buildOpeningSlots'
-import { buildSlotMetrics } from '~/server/utils/staffOrg/buildSlotMetrics'
+import { buildSlotMetrics } from '~/utils/staffOrg/buildSlotMetrics'
+import { normalizeLocationDayPhases } from '~/utils/staffOrg/dayPhases'
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
@@ -25,6 +26,11 @@ export default defineEventHandler(async (event) => {
   if (!scenario) throw createError({ statusCode: 404, statusMessage: 'Scenario not found' })
 
   const slotHours = buildOpeningSlotHours()
+  scenario.locationDayPhases = normalizeLocationDayPhases(
+    scenario.locationDayPhases,
+    scenario.venues.map((v) => v.locationId),
+    slotHours,
+  )
   const metrics = buildSlotMetrics({
     placements: scenario.placements,
     rules: scenario.locationRules,

@@ -24,7 +24,7 @@
               class="sticky top-0 z-20 border-b border-l-2 border-gray-300 bg-gray-50 px-4 py-3 whitespace-nowrap"
               :class="valueCellAlignClass"
             >
-              Total (3 venues)
+              Total
             </th>
             <th
               v-for="venue in venueColumns"
@@ -333,7 +333,7 @@ const MONTH_CELL_EDIT_PX = 108
 const monthCellPx = computed(() => editing.value ? MONTH_CELL_EDIT_PX : MONTH_CELL_PX)
 
 const activeVenueIdSet = computed(() =>
-  new Set(props.activeVenueIds?.length ? props.activeVenueIds : ['vkb', 'bea', 'lat']),
+  new Set(props.activeVenueIds?.length ? props.activeVenueIds : ['vkb', 'bea']),
 )
 
 const filteredMonthColumns = computed((): AccountingPnlMonthGridColumn[] => {

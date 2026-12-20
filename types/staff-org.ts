@@ -1,9 +1,9 @@
 /**
  * @registry-id: staffOrgTypes
  * @created: 2026-07-22T18:00:00.000Z
- * @last-modified: 2026-08-13T11:20:00.000Z
+ * @last-modified: 2026-11-30T20:10:00.000Z
  * @description: Staff Org scenario / placement / metrics types (ADR-016)
- * @last-fix: [2026-08-13] desiredWeeklyDays on roster for FT days/week override
+ * @last-fix: [2026-11-30] Period plan: defaultProd + labor % band thresholds
  * @adr-ref: ADR-016
  *
  * @exports-to:
@@ -12,6 +12,8 @@
  * ✓ pages/staff-org/*
  * ✓ components/staffOrg/*
  * ✓ utils/staffOrg/locationTargets.ts
+ * ✓ utils/staffOrg/monthPlan.ts
+ * ✓ utils/staffOrg/dayPhases.ts
  * ✓ utils/staffOrg/productivity.ts
  * ✓ utils/accountingPnl/costEnvelope.ts
  */
@@ -21,7 +23,23 @@ export type StaffOrgWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
 export type StaffOrgSlot = 'day' | 'evening'
 
-export type StaffOrgTeam = 'bediening' | 'keuken' | 'bar'
+/** RosterPlanner swimlanes — Afwas sits above Keuken. */
+export type StaffOrgTeam = 'afwas' | 'bediening' | 'keuken' | 'bar'
+
+/** Board order: Afwas → Keuken → Bar → Bediening. */
+export const STAFF_ORG_BOARD_TEAMS: readonly StaffOrgTeam[] = [
+  'afwas',
+  'keuken',
+  'bar',
+  'bediening',
+] as const
+
+export const STAFF_ORG_TEAM_LABELS: Record<StaffOrgTeam, string> = {
+  afwas: 'Afwas',
+  keuken: 'Keuken',
+  bar: 'Bar',
+  bediening: 'Bediening',
+}
 
 /**
  * Organogram role.
@@ -75,6 +93,11 @@ export type StaffOrgRosterMember = {
    * When set, cards show Nd and Roster “fully scheduled” uses this.
    */
   desiredWeeklyDays?: number | null
+  /**
+   * Management / sales / MT hours per week (off-floor).
+   * Floor roster pool = contract − this. Cap ≈ 1 day/w. Scenario-owned.
+   */
+  managementWeeklyHours?: number | null
   hourlyRate: number
   costPerHour: number
   homeLocationId: string | null
@@ -130,10 +153,75 @@ export type StaffOrgLocationTargets = {
   /** Planner target — “what it should be”. */
   laborCostPctTarget: StaffOrgLaborCostPctBuckets
   /**
+   * Labor cost % of Rev.Est bands (Period plan → roster day/week colors).
+   * &lt; greatMax = green; greatMax–badMin = amber; &gt; badMin = red.
+   */
+  laborPctGreatMax: number
+  laborPctBadMin: number
+  /**
    * Finance cost envelope snapshot (rev−10%, COGS@25%, flex leftover).
    * Null until Seed / Save from budget card.
    */
   costEnvelope: StaffOrgCostEnvelopeSnapshot | null
+}
+
+/**
+ * One calendar month in a venue period plan.
+ * Base (`priorRevenue`) = sealed Finance for that month when present, else LY same month;
+ * target defaults from base × (1+growth%). Selected months seed board budget / upcoming forecast.
+ */
+export type StaffOrgMonthPlanRow = {
+  /** YYYY-MM */
+  month: string
+  /** Sealed Finance base for `month` (or LY fallback). Field name kept for scenario JSON. */
+  priorRevenue: number
+  /** e.g. 5 = +5% vs base */
+  growthPct: number
+  targetRevenue: number
+  /** Target labor productivity € revenue / gewerkt hour for this month. */
+  targetProdEurPerHour: number
+  selected: boolean
+}
+
+/** Per-venue month planning (select months → averages feed locationTargets). */
+export type StaffOrgVenueMonthPlan = {
+  locationId: string
+  /** Default growth % when adding / reseeding months. */
+  defaultGrowthPct: number
+  /** Default min Prod €/h when adding months / “set all”. */
+  defaultProdEurPerHour: number
+  /** Labor cost % of rev — below = great (green). */
+  laborPctGreatMax: number
+  /** Labor cost % of rev — above = bad (red). */
+  laborPctBadMin: number
+  months: StaffOrgMonthPlanRow[]
+}
+
+/**
+ * Day-phase buckets for Kitchen / Afwas / Service — per weekday.
+ * `openAt`/`closeAt` seeded from venue schedule (overridable in scenario);
+ * `openHours` derived from that window unless manually overridden;
+ * startup / close / clean are planner inputs (u/day).
+ */
+export type StaffOrgDayPhaseKind = 'kitchen' | 'afwas' | 'service'
+
+export type StaffOrgDayPhaseDayCell = {
+  weekday: StaffOrgWeekday
+  startupHours: number
+  /** Guest-open hours that day (from openAt–closeAt; overridable). */
+  openHours: number
+  closeHours: number
+  cleanHours: number
+  /** Guest open clock HH:mm — null = closed that day. */
+  openAt: string | null
+  /** Guest close clock HH:mm — null = closed that day. */
+  closeAt: string | null
+}
+
+export type StaffOrgLocationDayPhases = {
+  locationId: string
+  kind: StaffOrgDayPhaseKind
+  days: StaffOrgDayPhaseDayCell[]
 }
 
 /** Persisted / seeded Finance cost envelope aligned with Analytics budget. */
@@ -178,6 +266,10 @@ export type StaffOrgScenario = {
   venues: StaffOrgVenue[]
   locationRules: StaffOrgLocationRule[]
   locationTargets: StaffOrgLocationTargets[]
+  /** Per-venue month plans (prior year → growth → target €/€/h). */
+  monthPlans: StaffOrgVenueMonthPlan[]
+  /** Per-venue day phases (startup/open/close/clean) for kitchen / afwas / service. */
+  locationDayPhases: StaffOrgLocationDayPhases[]
   placements: StaffOrgPlacement[]
   roster: StaffOrgRosterMember[]
   /** TeamBuilder organogram — location × team × role. */

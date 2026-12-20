@@ -99,6 +99,8 @@ function emitSave() {
       laborCostPctTarget: prev?.laborCostPctTarget ?? {
         total: null, ft: null, pt: null, zzp: null,
       },
+      laborPctGreatMax: prev?.laborPctGreatMax ?? 32.5,
+      laborPctBadMin: prev?.laborPctBadMin ?? 35,
       costEnvelope: prev?.costEnvelope ?? null,
     },
   ])

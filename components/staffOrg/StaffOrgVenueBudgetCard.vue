@@ -496,6 +496,7 @@ function applyBenchmark() {
 
 function emitSave() {
   const others = props.targets.filter((t) => t.locationId !== props.locationId)
+  const prev = props.targets.find((t) => t.locationId === props.locationId)
   let k = Math.max(0, Number(keukenPct.value) || 0) / 100
   let bed = Math.max(0, Number(bedieningPct.value) || 0) / 100
   const sum = k + bed
@@ -524,6 +525,8 @@ function emitSave() {
         pt: targetPt.value ?? null,
         zzp: targetZzp.value ?? null,
       },
+      laborPctGreatMax: prev?.laborPctGreatMax ?? 32.5,
+      laborPctBadMin: prev?.laborPctBadMin ?? 35,
       costEnvelope: env ? toSnapshot(env) : envelopeSnap.value,
     },
   ])

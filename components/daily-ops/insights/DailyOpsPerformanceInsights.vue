@@ -1,5 +1,39 @@
 <template>
-  <DailyOpsDashboardShell>
+  <component :is="embedded ? 'div' : DailyOpsDashboardShell" :class="embedded ? 'min-w-0 max-w-full space-y-4' : undefined">
+    <div
+      v-if="embedded && activeTab === 'performance'"
+      class="flex w-full min-w-0 justify-end"
+    >
+      <InsightsAnalyticsNav />
+    </div>
+
+    <div class="mb-4">
+      <nav
+        aria-label="Insights view"
+        class="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border-2 border-gray-900 bg-white p-1"
+      >
+        <button
+          v-for="opt in tabOptions"
+          :key="opt.id"
+          type="button"
+          class="rounded px-3 py-1.5 text-sm font-semibold transition-colors"
+          :class="activeTab === opt.id
+            ? 'bg-gray-900 text-white'
+            : 'text-gray-700 hover:bg-gray-100'"
+          :aria-current="activeTab === opt.id ? 'page' : undefined"
+          @click="setTab(opt.id)"
+        >
+          {{ opt.label }}
+        </button>
+      </nav>
+    </div>
+
+    <PersonnelTrendsInsights
+      v-if="activeTab === 'personnel'"
+      :location-id="locationId"
+    />
+
+    <template v-else>
     <UAlert v-if="error" color="error" :title="String(error)" />
 
     <div v-else-if="pending && !data" class="space-y-4">
@@ -142,26 +176,59 @@
 
       <BreakEvenDriversNotesStub />
     </div>
-  </DailyOpsDashboardShell>
+    </template>
+  </component>
 </template>
 
 <script setup lang="ts">
 /**
  * @description: Performance insights charts and benchmarks
- * @last-modified: 2026-08-11T00:20:00.000Z
- * @last-fix: [2026-08-11] Mount draft BE drivers stub for later polish
+ * @last-modified: 2026-11-24T13:20:00.000Z
+ * @last-fix: [2026-11-24] embedded mode for Daily Briefing insights page
  * @adr-ref: ADR-004, ADR-010, ADR-013, ADR-019, ADR-022
  * @data-source: read-cache
  * @read-cache-json: insights (via GET /api/daily-ops/insights)
  * @imports-data-from: composables/useDailyOpsInsightsMetrics.ts
  */
 
+import DailyOpsDashboardShell from '~/components/daily-ops/DailyOpsDashboardShell.vue'
 import BreakEvenDriversNotesStub from '~/components/daily-ops/insights/BreakEvenDriversNotesStub.vue'
+import InsightsAnalyticsNav from '~/components/daily-ops/insights/InsightsAnalyticsNav.vue'
 import InsightsTrendSection from '~/components/daily-ops/insights/InsightsTrendSection.vue'
+import PersonnelTrendsInsights from '~/components/daily-ops/insights/PersonnelTrendsInsights.vue'
 import type { DailyOpsInsightsDelta } from '~/types/daily-ops-insights'
 import { formatDashboardEur } from '~/utils/dashboardEurFormat'
 
+withDefaults(defineProps<{
+  /** Briefing layout — no Daily Ops shell. */
+  embedded?: boolean
+}>(), {
+  embedded: false,
+})
+
 type LocationRow = { _id: string; name: string }
+type InsightsTabId = 'performance' | 'personnel'
+
+const route = useRoute()
+const router = useRouter()
+
+const tabOptions: Array<{ id: InsightsTabId; label: string }> = [
+  { id: 'performance', label: 'Performance' },
+  { id: 'personnel', label: 'Personnel Trends' },
+]
+
+const activeTab = computed<InsightsTabId>(() => {
+  const raw = typeof route.query.tab === 'string' ? route.query.tab : ''
+  return raw === 'personnel' ? 'personnel' : 'performance'
+})
+
+function setTab (id: InsightsTabId) {
+  if (id === activeTab.value) return
+  const next = { ...route.query } as Record<string, string | string[] | undefined>
+  if (id === 'performance') delete next.tab
+  else next.tab = id
+  void router.replace({ query: next })
+}
 
 const { data, pending, error, locationId, benchmark, benchmarkId, setBenchmarkId } = useDailyOpsInsightsMetrics()
 

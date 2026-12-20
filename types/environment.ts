@@ -4,6 +4,7 @@ export type EnvironmentId =
   | 'daily-menu-products'
   | 'weekly-reports'
   | 'staff-org'
+  | 'daily-briefing'
 
 export const ENVIRONMENT_LABELS: Record<EnvironmentId, string> = {
   'daily-ops': 'Daily Ops',
@@ -11,6 +12,7 @@ export const ENVIRONMENT_LABELS: Record<EnvironmentId, string> = {
   'daily-menu-products': 'Daily Menu & Products',
   'weekly-reports': 'Daily Reports',
   'staff-org': 'Staff Org',
+  'daily-briefing': 'Daily Briefing',
 }
 
 export const ENVIRONMENT_INITIALS: Record<EnvironmentId, string> = {
@@ -19,4 +21,5 @@ export const ENVIRONMENT_INITIALS: Record<EnvironmentId, string> = {
   'daily-menu-products': 'DMP',
   'weekly-reports': 'DR',
   'staff-org': 'SO',
+  'daily-briefing': 'DB',
 }

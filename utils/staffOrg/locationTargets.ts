@@ -1,13 +1,14 @@
 /**
  * @registry-id: staffOrgLocationTargets
  * @created: 2026-07-23T10:40:00.000Z
- * @last-modified: 2026-08-12T00:50:00.000Z
+ * @last-modified: 2026-11-30T20:10:00.000Z
  * @description: Default + normalize Staff Org location targets (rev split, labor %, cost envelope)
- * @last-fix: [2026-08-12] Phase 2: normalize costEnvelope snapshot on location targets
+ * @last-fix: [2026-11-30] laborPctGreatMax / laborPctBadMin for roster Cost bands
  * @adr-ref: ADR-016, ADR-022
  *
  * @exports-to:
  * ✓ server/utils/staffOrg/scenarioRepo.ts
+ * ✓ utils/staffOrg/monthPlan.ts
  * ✓ components/staffOrg/*
  * ✓ pages/staff-org/[id].vue
  */
@@ -18,6 +19,15 @@ import type {
   StaffOrgLocationTargets,
 } from '~/types/staff-org'
 import { DAILY_OPS_PROFIT_VENUE_LOCATIONS } from '~/utils/dailyOpsProfitIntervals'
+
+/** Default board min € revenue / gewerkt hour when unset. */
+export const DEFAULT_MIN_LABOR_PRODUCTIVITY = 80
+
+/** Labor cost % of Rev.Est — below = great (green). */
+export const DEFAULT_LABOR_PCT_GREAT_MAX = 32.5
+
+/** Labor cost % of Rev.Est — above = bad (red). */
+export const DEFAULT_LABOR_PCT_BAD_MIN = 35
 
 /** VKB / BEA Mongo locationIds */
 const VKB_ID = '69d6cfa63d2adf93b79d1ae7'
@@ -50,6 +60,8 @@ export function defaultLocationTarget(locationId: string, locationName?: string)
     contractLaborCostMonthly: null,
     laborCostPctActual: emptyLaborCostPctBuckets(),
     laborCostPctTarget: emptyLaborCostPctBuckets(),
+    laborPctGreatMax: DEFAULT_LABOR_PCT_GREAT_MAX,
+    laborPctBadMin: DEFAULT_LABOR_PCT_BAD_MIN,
     costEnvelope: null,
   }
 }
@@ -139,6 +151,8 @@ export function normalizeLocationTargets(raw: unknown): StaffOrgLocationTargets[
       keuken = keuken / sum
       bediening = bediening / sum
     }
+    const great = Number(r.laborPctGreatMax)
+    const bad = Number(r.laborPctBadMin)
     out.push({
       locationId,
       estimatedMonthlyRevenue: Math.max(0, Number(r.estimatedMonthlyRevenue) || 0),
@@ -151,8 +165,15 @@ export function normalizeLocationTargets(raw: unknown): StaffOrgLocationTargets[
           : Math.max(0, Number(r.contractLaborCostMonthly) || 0),
       laborCostPctActual: normalizeBuckets(r.laborCostPctActual),
       laborCostPctTarget: normalizeBuckets(r.laborCostPctTarget),
+      laborPctGreatMax: Number.isFinite(great) && great > 0
+        ? Math.round(great * 10) / 10
+        : DEFAULT_LABOR_PCT_GREAT_MAX,
+      laborPctBadMin: Number.isFinite(bad) && bad > 0
+        ? Math.round(bad * 10) / 10
+        : DEFAULT_LABOR_PCT_BAD_MIN,
       costEnvelope: normalizeCostEnvelope(r.costEnvelope),
     })
   }
   return out
 }
+

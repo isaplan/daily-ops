@@ -7,11 +7,24 @@
       <div class="flex flex-wrap items-center gap-2">
         <UButton
           size="sm"
-          variant="ghost"
-          color="primary"
+          variant="outline"
+          color="neutral"
+          class="cursor-pointer"
+          icon="i-lucide-image"
+          :loading="exportingKind === 'png'"
+          :disabled="exportingKind != null"
+          @click="exportPng"
+        >
+          Download PNG
+        </UButton>
+        <UButton
+          size="sm"
+          variant="outline"
+          color="neutral"
           class="cursor-pointer"
           icon="i-lucide-file-down"
-          :loading="exportingPdf"
+          :loading="exportingKind === 'pdf'"
+          :disabled="exportingKind != null"
           @click="exportPdf"
         >
           Download PDF
@@ -68,7 +81,7 @@
       <p class="mb-3 text-xs text-gray-600">
         Above all locations — responsible company-wide.
       </p>
-      <div class="grid gap-2" :class="exportingPdf ? 'grid-cols-3' : 'sm:grid-cols-3'">
+      <div class="grid gap-2" :class="isExporting ? 'grid-cols-3' : 'sm:grid-cols-3'">
         <div
           v-for="area in executiveAreas"
           :key="area.id"
@@ -99,7 +112,7 @@
     <div
       data-pdf-venue-grid
       class="grid gap-3"
-      :class="exportingPdf ? pdfVenueGridClass : venueGridClass"
+      :class="isExporting ? pdfVenueGridClass : venueGridClass"
     >
       <div
         v-for="venue in openVenues"
@@ -112,7 +125,7 @@
             <p class="truncate text-xs text-gray-600">{{ venue.name }}</p>
           </div>
           <div
-            v-show="!exportingPdf"
+            v-show="!isExporting"
             class="inline-flex shrink-0 flex-wrap justify-end gap-1"
             role="tablist"
             :aria-label="`${venue.short} panels`"
@@ -138,6 +151,52 @@
           v-if="getVenuePanel(venue.locationId) === 'builder'"
           class="space-y-1.5"
         >
+          <div
+            v-if="venueTotalsFor(venue.locationId)"
+            class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md border border-gray-200 bg-gray-50 px-2 py-1.5 text-[11px] tabular-nums text-gray-700"
+          >
+            <span class="text-[10px] font-semibold uppercase tracking-wide text-gray-600">
+              Venue total
+            </span>
+            <span>
+              Labor
+              <span class="font-semibold text-gray-900">
+                €{{ formatEur(venueTotalsFor(venue.locationId)!.laborCostMonthly) }}
+              </span>
+              <span class="text-gray-500">/mo</span>
+            </span>
+            <span class="text-gray-300">·</span>
+            <span>
+              Hours
+              <span class="font-semibold text-gray-900">
+                {{ venueTotalsFor(venue.locationId)!.hoursAllocatedMonthly.toFixed(0) }}
+              </span>
+              <span class="text-gray-500">
+                / {{ venueTotalsFor(venue.locationId)!.hoursAvailableMonthly.toFixed(0) }}u
+              </span>
+            </span>
+            <span class="text-gray-300">·</span>
+            <span
+              v-if="venueTotalsFor(venue.locationId)!.budgetRemainingMonthly != null"
+              :class="budgetClass(venueTotalsFor(venue.locationId)!.budgetRemainingMonthly!)"
+            >
+              <template v-if="venueTotalsFor(venue.locationId)!.budgetRemainingMonthly! > 50">
+                €{{ formatEur(venueTotalsFor(venue.locationId)!.budgetRemainingMonthly!) }} left
+              </template>
+              <template v-else-if="venueTotalsFor(venue.locationId)!.budgetRemainingMonthly! < -50">
+                €{{ formatEur(Math.abs(venueTotalsFor(venue.locationId)!.budgetRemainingMonthly!)) }} over
+              </template>
+              <template v-else>
+                On budget
+              </template>
+            </span>
+            <span
+              v-else
+              class="text-gray-500"
+            >
+              Set labor % target
+            </span>
+          </div>
           <div class="grid grid-cols-3 gap-1.5">
             <div
               v-for="teamCol in teamColumns"
@@ -236,10 +295,12 @@
                     :member="m"
                     compact
                     :editable-desired-hours="isPtHoursLane(row.roles[teamCol]!)"
+                    editable-desired-days
                     :location-options="locationPillOptions"
                     :active-location-ids="activeLocationsFor(m.memberId)"
                     @update:desired-hours="onDesiredHours"
                     @update:desired-days="onDesiredDays"
+                    @update:management-hours="onManagementHours"
                     @toggle:location="onToggleLocation"
                   />
                   <p
@@ -254,6 +315,27 @@
           </div>
         </div>
 
+        <div
+          v-else-if="getVenuePanel(venue.locationId) === 'hours'"
+          class="space-y-2 text-xs text-gray-700"
+        >
+          <p class="text-[10px] font-semibold uppercase tracking-wide text-teal-800">
+            Day phases (u/w · sum of days)
+          </p>
+          <p class="text-[11px] text-gray-600">
+            Edit Start / Open / Close / Clean per weekday in the Hours aside.
+          </p>
+          <ul class="space-y-1 tabular-nums">
+            <li
+              v-for="row in phasesFor(venue.locationId)"
+              :key="row.kind"
+              class="flex justify-between gap-2 rounded border border-teal-100 bg-teal-50/50 px-2 py-1"
+            >
+              <span class="font-medium text-gray-800">{{ dayPhaseLabel(row.kind) }}</span>
+              <span class="text-gray-700">{{ phaseWeeklyTotal(row) }}u</span>
+            </li>
+          </ul>
+        </div>
         <StaffOrgVenueBudgetCard
           v-else-if="targets && getVenuePanel(venue.locationId) === 'budget'"
           :location-id="venue.locationId"
@@ -292,7 +374,7 @@
         >
           No targets loaded for this venue.
         </p>
-        <div v-show="!exportingPdf" class="mt-auto border-t border-gray-100 pt-3">
+        <div v-show="!isExporting" class="mt-auto border-t border-gray-100 pt-3">
           <button
             type="button"
             class="w-full rounded-md border border-red-300 bg-red-50 px-2 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100"
@@ -304,9 +386,26 @@
         </div>
       </div>
 
-      <!-- ≤2 venues: Unassigned fills the remaining column in this row -->
+      <!-- ≤2 venues: Hours / Period plan / Unassigned by active panel (hidden in PNG) -->
+      <StaffOrgDayPhasesAside
+        v-if="!pngOrganogramOnly && unassignedBesideVenues && hoursAsideVenue"
+        :location-id="hoursAsideVenue.locationId"
+        :venue-label="hoursAsideVenue.short"
+        :phases="dayPhases"
+        :slot-hours="slotHours ?? []"
+        :saving="savingDayPhases"
+        @update:phases="onDayPhasesUpdate"
+      />
+      <StaffOrgPeriodPlanAside
+        v-else-if="!pngOrganogramOnly && unassignedBesideVenues && periodPlanVenue"
+        :location-id="periodPlanVenue.locationId"
+        :venue-label="periodPlanVenue.short"
+        :plan="planFor(periodPlanVenue.locationId)"
+        :saving="savingMonthPlans"
+        @update:plan="onPeriodPlanUpdate"
+      />
       <div
-        v-if="unassignedBesideVenues"
+        v-else-if="!pngOrganogramOnly && unassignedBesideVenues"
         data-pdf-unassigned
         class="flex flex-col rounded-lg border-2 border-red-500 bg-white p-3"
         @dragover.prevent
@@ -388,10 +487,31 @@
       </template>
     </UModal>
 
-    <div class="grid gap-3" :class="bottomGridClass">
-      <!-- ≥3 venues: Unassigned sits below, next to Not active -->
+    <div
+      v-show="!pngOrganogramOnly"
+      class="grid gap-3"
+      :class="bottomGridClass"
+    >
+      <!-- ≥3 venues: Hours / Period plan / Unassigned below -->
+      <StaffOrgDayPhasesAside
+        v-if="!unassignedBesideVenues && hoursAsideVenue"
+        :location-id="hoursAsideVenue.locationId"
+        :venue-label="hoursAsideVenue.short"
+        :phases="dayPhases"
+        :slot-hours="slotHours ?? []"
+        :saving="savingDayPhases"
+        @update:phases="onDayPhasesUpdate"
+      />
+      <StaffOrgPeriodPlanAside
+        v-else-if="!unassignedBesideVenues && periodPlanVenue"
+        :location-id="periodPlanVenue.locationId"
+        :venue-label="periodPlanVenue.short"
+        :plan="planFor(periodPlanVenue.locationId)"
+        :saving="savingMonthPlans"
+        @update:plan="onPeriodPlanUpdate"
+      />
       <div
-        v-if="!unassignedBesideVenues"
+        v-else-if="!unassignedBesideVenues"
         data-pdf-unassigned
         class="flex flex-col rounded-lg border-2 border-red-500 bg-white p-3"
         @dragover.prevent
@@ -437,7 +557,7 @@
           >
             <StaffOrgStaffCard :member="m" compact class="min-w-0 flex-1" />
             <button
-              v-show="!exportingPdf"
+              v-show="!isExporting"
               type="button"
               class="shrink-0 rounded px-1.5 py-1 text-[10px] font-medium text-red-800 hover:bg-red-100"
               @click="reactivate(m.memberId)"
@@ -445,7 +565,7 @@
               Restore
             </button>
             <button
-              v-show="!exportingPdf"
+              v-show="!isExporting"
               type="button"
               class="shrink-0 rounded px-1.5 py-1 text-[10px] font-medium text-gray-600 hover:bg-gray-100"
               title="Hide permanently"
@@ -473,7 +593,7 @@
               <p class="truncate text-[10px] text-gray-500">{{ v.name }}</p>
             </div>
             <button
-              v-show="!exportingPdf"
+              v-show="!isExporting"
               type="button"
               class="shrink-0 text-[10px] font-medium text-gray-800 hover:underline"
               @click="reopenVenue(v.locationId)"
@@ -494,17 +614,19 @@
 /**
  * @registry-id: StaffOrgTeamBuilder
  * @created: 2026-07-23T01:10:00.000Z
- * @last-modified: 2026-08-12T18:10:00.000Z
- * @description: Organogram — Executive + venues (Keuken/Bediening/Bar) + budget
- * @last-fix: [2026-08-12] Hide permanently from Not active (hiddenMemberIds)
+ * @last-modified: 2026-12-01T17:20:00.000Z
+ * @description: Organogram — Executive + venues + Hours day-phases tab/aside
+ * @last-fix: [2026-12-01] PNG = Executive + venues only (no Unassigned)
  * @adr-ref: ADR-016
  */
 
 import type {
   StaffOrgAssignment,
+  StaffOrgDayPhaseKind,
   StaffOrgExecutiveArea,
   StaffOrgExecutiveAssignment,
   StaffOrgLaborBenchmark,
+  StaffOrgLocationDayPhases,
   StaffOrgLocationRule,
   StaffOrgLocationTargets,
   StaffOrgRole,
@@ -512,7 +634,18 @@ import type {
   StaffOrgSlotHours,
   StaffOrgTeam,
   StaffOrgVenue,
+  StaffOrgVenueMonthPlan,
 } from '~/types/staff-org'
+import {
+  applyMonthPlanAveragesToTargets,
+  normalizeMonthPlans,
+} from '~/utils/staffOrg/monthPlan'
+import {
+  dayPhasesForLocation,
+  normalizeLocationDayPhases,
+  phaseWeeklyTotal,
+  STAFF_ORG_DAY_PHASE_LABELS,
+} from '~/utils/staffOrg/dayPhases'
 import { isZzpRole, roleFromContractType } from '~/utils/staffOrg/seedOrgAssignments'
 import {
   buildTeamColumnMetrics,
@@ -527,11 +660,15 @@ const props = defineProps<{
   inactiveMemberIds: string[]
   hiddenMemberIds?: string[]
   targets?: StaffOrgLocationTargets[]
+  monthPlans?: StaffOrgVenueMonthPlan[]
+  dayPhases?: StaffOrgLocationDayPhases[]
   rules?: StaffOrgLocationRule[]
   slotHours?: StaffOrgSlotHours[]
   benchmarks?: StaffOrgLaborBenchmark[]
   savingTargets?: boolean
   savingRules?: boolean
+  savingMonthPlans?: boolean
+  savingDayPhases?: boolean
   scenarioName?: string
 }>()
 
@@ -543,9 +680,23 @@ const emit = defineEmits<{
   'update:venues': [venues: StaffOrgVenue[]]
   'update:desiredHours': [memberId: string, hours: number | null]
   'update:desiredDays': [memberId: string, days: number | null]
+  'update:managementHours': [memberId: string, hours: number | null]
   'save-targets': [targets: StaffOrgLocationTargets[]]
   'save-rules': [rules: StaffOrgLocationRule[]]
+  'save-month-plans': [
+    payload: { monthPlans: StaffOrgVenueMonthPlan[]; locationTargets: StaffOrgLocationTargets[] },
+  ]
+  'save-day-phases': [phases: StaffOrgLocationDayPhases[]]
 }>()
+
+/** Re-seed open from schedule when stored open is still untouched zeros. */
+const dayPhases = computed(() =>
+  normalizeLocationDayPhases(
+    props.dayPhases,
+    props.venues.map((v) => v.locationId),
+    props.slotHours ?? [],
+  ),
+)
 
 function benchmarkFor(locationId: string): StaffOrgLaborBenchmark | null {
   return props.benchmarks?.find((b) => b.locationId === locationId) ?? null
@@ -572,6 +723,7 @@ const teamMetricsByVenue = computed(() => {
       orgAssignments: props.orgAssignments,
       inactiveMemberIds: props.inactiveMemberIds,
       slotHours: props.slotHours ?? [],
+      dayPhases: dayPhases.value,
     })
     map.set(v.locationId, new Map(rows.map((r) => [r.team, r])))
   }
@@ -583,6 +735,40 @@ function teamMetricsFor(
   team: StaffOrgTeam,
 ): StaffOrgTeamColumnMetrics | null {
   return teamMetricsByVenue.value.get(locationId)?.get(team) ?? null
+}
+
+type VenueBudgetTotals = {
+  laborCostMonthly: number
+  hoursAllocatedMonthly: number
+  hoursAvailableMonthly: number
+  budgetRemainingMonthly: number | null
+}
+
+function venueTotalsFor (locationId: string): VenueBudgetTotals | null {
+  const map = teamMetricsByVenue.value.get(locationId)
+  if (!map?.size) return null
+  let laborCostMonthly = 0
+  let hoursAllocatedMonthly = 0
+  let hoursAvailableMonthly = 0
+  let budgetSum = 0
+  let budgetCount = 0
+  for (const team of teamColumns) {
+    const m = map.get(team)
+    if (!m) continue
+    laborCostMonthly += m.laborCostMonthly
+    hoursAllocatedMonthly += m.hoursAllocatedMonthly
+    hoursAvailableMonthly += m.hoursAvailableMonthly
+    if (m.budgetRemainingMonthly != null) {
+      budgetSum += m.budgetRemainingMonthly
+      budgetCount += 1
+    }
+  }
+  return {
+    laborCostMonthly,
+    hoursAllocatedMonthly,
+    hoursAvailableMonthly,
+    budgetRemainingMonthly: budgetCount > 0 ? budgetSum : null,
+  }
 }
 
 function laneMetricLine(
@@ -627,10 +813,11 @@ function laneMetricClass(
   return 'text-gray-700'
 }
 
-type VenuePanel = 'builder' | 'budget' | 'rules'
+type VenuePanel = 'builder' | 'budget' | 'hours' | 'rules'
 const venuePanelTabs: Array<{ value: VenuePanel; label: string }> = [
   { value: 'builder', label: 'Builder' },
   { value: 'budget', label: 'Budget' },
+  { value: 'hours', label: 'Hours' },
   { value: 'rules', label: 'Min / max FT' },
 ]
 const venuePanels = ref<Record<string, VenuePanel>>({})
@@ -644,7 +831,99 @@ function setVenuePanel(locationId: string, panel: VenuePanel) {
     ...venuePanels.value,
     [locationId]: panel,
   }
+  if (panel === 'hours') {
+    hoursFocusId.value = locationId
+  }
+  if (panel === 'budget' || panel === 'rules') {
+    periodPlanFocusId.value = locationId
+  }
 }
+
+/** Venue whose Hours panel is active — drives Hours aside. */
+const hoursFocusId = ref<string | null>(null)
+
+const hoursAsideVenue = computed(() => {
+  const open = openVenues.value
+  const focused = hoursFocusId.value
+  if (focused) {
+    const v = open.find((x) => x.locationId === focused)
+    if (v && getVenuePanel(v.locationId) === 'hours') return v
+  }
+  return open.find((v) => getVenuePanel(v.locationId) === 'hours') ?? null
+})
+
+function phasesFor (locationId: string): StaffOrgLocationDayPhases[] {
+  return dayPhasesForLocation(dayPhases.value, locationId)
+}
+
+function dayPhaseLabel (kind: StaffOrgDayPhaseKind): string {
+  return STAFF_ORG_DAY_PHASE_LABELS[kind]
+}
+
+let dayPhasesSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function onDayPhasesUpdate (venueRows: StaffOrgLocationDayPhases[]) {
+  if (!venueRows.length) return
+  const lid = venueRows[0]!.locationId
+  const others = dayPhases.value.filter((p) => p.locationId !== lid)
+  const next = [...others, ...venueRows]
+  if (dayPhasesSaveTimer) clearTimeout(dayPhasesSaveTimer)
+  dayPhasesSaveTimer = setTimeout(() => {
+    dayPhasesSaveTimer = null
+    emit('save-day-phases', next)
+  }, 450)
+}
+
+/** Venue whose Budget/Rules panel is active — drives Period plan aside. */
+const periodPlanFocusId = ref<string | null>(null)
+
+const periodPlanVenue = computed(() => {
+  // Hours aside wins when Hours tab is active
+  if (hoursAsideVenue.value) return null
+  const open = openVenues.value
+  const focused = periodPlanFocusId.value
+  if (focused) {
+    const v = open.find((x) => x.locationId === focused)
+    if (v && (getVenuePanel(v.locationId) === 'budget' || getVenuePanel(v.locationId) === 'rules')) {
+      return v
+    }
+  }
+  return open.find((v) => {
+    const p = getVenuePanel(v.locationId)
+    return p === 'budget' || p === 'rules'
+  }) ?? null
+})
+
+function planFor (locationId: string): StaffOrgVenueMonthPlan | null {
+  return props.monthPlans?.find((p) => p.locationId === locationId) ?? null
+}
+
+function mergePlans (next: StaffOrgVenueMonthPlan): StaffOrgVenueMonthPlan[] {
+  const ids = props.venues.map((v) => v.locationId)
+  const base = normalizeMonthPlans(props.monthPlans, ids)
+  const others = base.filter((p) => p.locationId !== next.locationId)
+  return normalizeMonthPlans([...others, next], ids)
+}
+
+let periodPlanSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function onPeriodPlanUpdate (plan: StaffOrgVenueMonthPlan) {
+  if (periodPlanSaveTimer) clearTimeout(periodPlanSaveTimer)
+  periodPlanSaveTimer = setTimeout(() => {
+    periodPlanSaveTimer = null
+    const monthPlans = mergePlans(plan)
+    const locationTargets = applyMonthPlanAveragesToTargets(
+      props.targets ?? [],
+      monthPlans,
+    )
+    emit('save-month-plans', { monthPlans, locationTargets })
+  }, 450)
+}
+
+onBeforeUnmount(() => {
+  if (periodPlanSaveTimer) clearTimeout(periodPlanSaveTimer)
+  if (dayPhasesSaveTimer) clearTimeout(dayPhasesSaveTimer)
+})
 
 const executiveAreas: Array<{ id: StaffOrgExecutiveArea; label: string }> = [
   { id: 'general', label: 'General' },
@@ -664,31 +943,39 @@ const builderRows: Array<{
 }> = [
   {
     key: 'lead',
-    roles: { keuken: 'manager', bediening: 'manager', bar: null },
+    roles: { afwas: null, keuken: 'manager', bediening: 'manager', bar: null },
   },
   {
     key: 'floor',
-    roles: { keuken: 'floor_manager', bediening: 'floor_manager', bar: 'floor_manager' },
+    roles: {
+      afwas: null,
+      keuken: 'floor_manager',
+      bediening: 'floor_manager',
+      bar: 'floor_manager',
+    },
   },
   {
     key: 'ft',
-    roles: { keuken: 'ft', bediening: 'ft', bar: 'ft' },
+    roles: { afwas: null, keuken: 'ft', bediening: 'ft', bar: 'ft' },
   },
   {
     key: 'pt_sr',
-    roles: { keuken: 'pt_sr', bediening: 'pt_sr', bar: 'pt_sr' },
+    roles: { afwas: null, keuken: 'pt_sr', bediening: 'pt_sr', bar: 'pt_sr' },
   },
   {
     key: 'pt',
-    roles: { keuken: 'pt', bediening: 'pt', bar: 'pt' },
+    roles: { afwas: null, keuken: 'pt', bediening: 'pt', bar: 'pt' },
   },
   {
     key: 'zzp',
-    roles: { keuken: 'zzp', bediening: 'zzp', bar: 'zzp' },
+    roles: { afwas: null, keuken: 'zzp', bediening: 'zzp', bar: 'zzp' },
   },
 ]
 
 const LANE_LABELS: Record<StaffOrgTeam, Partial<Record<StaffOrgRole, string>>> = {
+  afwas: {
+    zzp: 'ZZP',
+  },
   keuken: {
     manager: 'Chef',
     floor_manager: 'Sous-Chef',
@@ -728,6 +1015,10 @@ function onDesiredHours(memberId: string, hours: number | null) {
 
 function onDesiredDays (memberId: string, days: number | null) {
   emit('update:desiredDays', memberId, days)
+}
+
+function onManagementHours (memberId: string, hours: number | null) {
+  emit('update:managementHours', memberId, hours)
 }
 
 /** Toggle venue activation — copies team/role from an existing assignment (or roster hint). */
@@ -797,6 +1088,13 @@ function activeLocationsFor (memberId: string): string[] {
 /** ≤2 open venues → Unassigned in venue row; ≥3 → Unassigned below next to Not active. */
 const unassignedBesideVenues = computed(() => openVenues.value.length <= 2)
 
+const pdfRoot = ref<HTMLElement | null>(null)
+const exportingKind = ref<'pdf' | 'png' | null>(null)
+/** True while PDF/PNG capture locks desktop layout and hides chrome. */
+const isExporting = computed(() => exportingKind.value != null)
+/** PNG organogram: Executive + open venues only (no Unassigned / Not active). */
+const pngOrganogramOnly = computed(() => exportingKind.value === 'png')
+
 /** Venue row only (Unassigned joins when ≤2). Cap at 3 columns. */
 const venueGridClass = computed(() => {
   const cols = openVenues.value.length + (unassignedBesideVenues.value ? 1 : 0)
@@ -805,9 +1103,10 @@ const venueGridClass = computed(() => {
   return ''
 })
 
-/** Fixed desktop columns for PDF — max 3. */
+/** Fixed desktop columns for PDF/PNG — max 3. PNG omits Unassigned column. */
 const pdfVenueGridClass = computed(() => {
-  const cols = openVenues.value.length + (unassignedBesideVenues.value ? 1 : 0)
+  const includeUnassigned = unassignedBesideVenues.value && !pngOrganogramOnly.value
+  const cols = openVenues.value.length + (includeUnassigned ? 1 : 0)
   if (cols >= 3) return 'grid-cols-3'
   if (cols === 2) return 'grid-cols-2'
   return 'grid-cols-1'
@@ -820,18 +1119,78 @@ const bottomGridClass = computed(() =>
 /** CSS width that matches the wide organogram layout users expect in PDF. */
 const PDF_EXPORT_WIDTH_PX = 1280
 
-const pdfRoot = ref<HTMLElement | null>(null)
-const exportingPdf = ref(false)
 const toast = useToast()
 
-async function exportPdf() {
-  if (!pdfRoot.value || exportingPdf.value || !import.meta.client) return
-  toast.add({
-    title: 'Creating your PDF.',
-    icon: 'i-lucide-file-down',
-    color: 'primary',
-    duration: 4000,
+const EXPORT_PIXEL_RATIO = 2
+
+function exportBasename (): string {
+  return (props.scenarioName?.trim() || 'staff-org').replace(/[^a-z0-9]+/gi, '_')
+}
+
+function downloadDataUrl (dataUrl: string, filename: string) {
+  const a = document.createElement('a')
+  a.href = dataUrl
+  a.download = filename
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+/** Compose PNG like PDF page: JPEG content + 8mm white margins + light frame. */
+function jpegToPdfLikePng (
+  jpegDataUrl: string,
+  widthCssPx: number,
+  heightCssPx: number,
+  pixelRatio: number,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const marginCssPx = 8 * (96 / 25.4)
+        const margin = Math.round(marginCssPx * pixelRatio)
+        const contentW = Math.round(widthCssPx * pixelRatio)
+        const contentH = Math.round(heightCssPx * pixelRatio)
+        const canvas = document.createElement('canvas')
+        canvas.width = contentW + margin * 2
+        canvas.height = contentH + margin * 2
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          reject(new Error('Canvas unavailable for PNG export'))
+          return
+        }
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(img, margin, margin, contentW, contentH)
+        ctx.strokeStyle = '#e5e7eb'
+        ctx.lineWidth = Math.max(1, Math.round(pixelRatio))
+        ctx.strokeRect(
+          margin + ctx.lineWidth / 2,
+          margin + ctx.lineWidth / 2,
+          contentW - ctx.lineWidth,
+          contentH - ctx.lineWidth,
+        )
+        resolve(canvas.toDataURL('image/png'))
+      } catch (e) {
+        reject(e instanceof Error ? e : new Error('PNG export failed'))
+      }
+    }
+    img.onerror = () => reject(new Error('PNG export failed to load capture frame'))
+    img.src = jpegDataUrl
   })
+}
+
+type TeamBuilderCapture = {
+  jpegUrl: string
+  widthPx: number
+  heightPx: number
+  cleanup: () => void
+}
+
+/** Snapshot TeamBuilder at fixed desktop width (same path PDF already uses). */
+async function captureTeamBuilderJpeg (): Promise<TeamBuilderCapture> {
+  if (!pdfRoot.value) throw new Error('TeamBuilder root missing.')
 
   const previousPanels = { ...venuePanels.value }
   const nextPanels: Record<string, VenuePanel> = { ...venuePanels.value }
@@ -839,13 +1198,9 @@ async function exportPdf() {
     nextPanels[v.locationId] = 'builder'
   }
   venuePanels.value = nextPanels
-  exportingPdf.value = true
   await nextTick()
 
   const root = pdfRoot.value
-  const base = (props.scenarioName?.trim() || 'staff-org').replace(/[^a-z0-9]+/gi, '_')
-
-  // Lock wide desktop layout so PDF never depends on current window width
   const prevWidth = root.style.width
   const prevMinWidth = root.style.minWidth
   const prevMaxWidth = root.style.maxWidth
@@ -853,7 +1208,6 @@ async function exportPdf() {
   root.style.minWidth = `${PDF_EXPORT_WIDTH_PX}px`
   root.style.maxWidth = `${PDF_EXPORT_WIDTH_PX}px`
 
-  // Expand clipped lists so the screenshot includes full Unassigned / lanes
   const expandBackups: Array<{ el: HTMLElement; maxHeight: string; overflow: string }> = []
   for (const el of root.querySelectorAll<HTMLElement>('*')) {
     const cs = getComputedStyle(el)
@@ -869,48 +1223,70 @@ async function exportPdf() {
   await nextTick()
   await new Promise<void>((r) => requestAnimationFrame(() => r()))
 
-  try {
-    const { toJpeg } = await import('html-to-image')
-    const { jsPDF } = await import('jspdf')
+  const widthPx = PDF_EXPORT_WIDTH_PX
+  const heightPx = Math.ceil(Math.max(root.scrollHeight, root.offsetHeight))
+  if (heightPx < 40) {
+    throw new Error('Export content height is empty — wait for the page to finish loading.')
+  }
 
-    const widthPx = PDF_EXPORT_WIDTH_PX
-    const heightPx = Math.ceil(Math.max(root.scrollHeight, root.offsetHeight))
-    if (heightPx < 40) {
-      throw new Error('PDF content height is empty — wait for the page to finish loading.')
+  const { toJpeg } = await import('html-to-image')
+  const jpegUrl = await toJpeg(root, {
+    quality: 0.98,
+    pixelRatio: EXPORT_PIXEL_RATIO,
+    backgroundColor: '#ffffff',
+    cacheBust: true,
+    width: widthPx,
+    height: heightPx,
+    style: {
+      transform: 'none',
+      margin: '0',
+      width: `${widthPx}px`,
+      maxWidth: `${widthPx}px`,
+    },
+  })
+
+  const cleanup = () => {
+    for (const b of expandBackups) {
+      b.el.style.maxHeight = b.maxHeight
+      b.el.style.overflow = b.overflow
     }
+    root.style.width = prevWidth
+    root.style.minWidth = prevMinWidth
+    root.style.maxWidth = prevMaxWidth
+    venuePanels.value = previousPanels
+  }
 
-    // Browser paints the live HTML at fixed desktop width (Scenario-11 layout).
-    const dataUrl = await toJpeg(root, {
-      quality: 0.98,
-      pixelRatio: 2,
-      backgroundColor: '#ffffff',
-      cacheBust: true,
-      width: widthPx,
-      height: heightPx,
-      style: {
-        transform: 'none',
-        margin: '0',
-        width: `${widthPx}px`,
-        maxWidth: `${widthPx}px`,
-      },
-    })
+  return { jpegUrl, widthPx, heightPx, cleanup }
+}
 
+async function exportPdf () {
+  if (!pdfRoot.value || exportingKind.value || !import.meta.client) return
+  toast.add({
+    title: 'Creating your PDF.',
+    icon: 'i-lucide-file-down',
+    color: 'primary',
+    duration: 4000,
+  })
+  exportingKind.value = 'pdf'
+  let cleanup: (() => void) | null = null
+  try {
+    const shot = await captureTeamBuilderJpeg()
+    cleanup = shot.cleanup
+    const { jsPDF } = await import('jspdf')
     const marginMm = 8
     const pxToMm = (px: number) => (px * 25.4) / 96
-    const contentW = pxToMm(widthPx)
-    const contentH = pxToMm(heightPx)
+    const contentW = pxToMm(shot.widthPx)
+    const contentH = pxToMm(shot.heightPx)
     const pageW = contentW + marginMm * 2
     const pageH = contentH + marginMm * 2
-
     const pdf = new jsPDF({
       orientation: pageW >= pageH ? 'landscape' : 'portrait',
       unit: 'mm',
       format: [pageW, pageH],
       compress: true,
     })
-    pdf.addImage(dataUrl, 'JPEG', marginMm, marginMm, contentW, contentH)
-    pdf.save(`${base}.pdf`)
-
+    pdf.addImage(shot.jpegUrl, 'JPEG', marginMm, marginMm, contentW, contentH)
+    pdf.save(`${exportBasename()}.pdf`)
     toast.add({
       title: 'PDF downloaded.',
       icon: 'i-lucide-check',
@@ -927,15 +1303,49 @@ async function exportPdf() {
       duration: 8000,
     })
   } finally {
-    for (const b of expandBackups) {
-      b.el.style.maxHeight = b.maxHeight
-      b.el.style.overflow = b.overflow
-    }
-    root.style.width = prevWidth
-    root.style.minWidth = prevMinWidth
-    root.style.maxWidth = prevMaxWidth
-    venuePanels.value = previousPanels
-    exportingPdf.value = false
+    cleanup?.()
+    exportingKind.value = null
+  }
+}
+
+async function exportPng () {
+  if (!pdfRoot.value || exportingKind.value || !import.meta.client) return
+  toast.add({
+    title: 'Creating your PNG.',
+    icon: 'i-lucide-image',
+    color: 'primary',
+    duration: 4000,
+  })
+  exportingKind.value = 'png'
+  let cleanup: (() => void) | null = null
+  try {
+    const shot = await captureTeamBuilderJpeg()
+    cleanup = shot.cleanup
+    const pngUrl = await jpegToPdfLikePng(
+      shot.jpegUrl,
+      shot.widthPx,
+      shot.heightPx,
+      EXPORT_PIXEL_RATIO,
+    )
+    downloadDataUrl(pngUrl, `${exportBasename()}.png`)
+    toast.add({
+      title: 'PNG downloaded.',
+      icon: 'i-lucide-check',
+      color: 'success',
+      duration: 3000,
+    })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error'
+    toast.add({
+      title: 'PNG failed.',
+      description: msg,
+      icon: 'i-lucide-alert-circle',
+      color: 'error',
+      duration: 8000,
+    })
+  } finally {
+    cleanup?.()
+    exportingKind.value = null
   }
 }
 

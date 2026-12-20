@@ -13,6 +13,9 @@
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <UButton variant="outline" icon="i-lucide-file-up" @click="openImportModal">
+            Import PDF/PNG
+          </UButton>
           <UButton variant="outline" icon="i-lucide-copy" @click="openCopyModal">
             Copy menu
           </UButton>
@@ -110,6 +113,66 @@
       </template>
     </UModal>
 
+    <UModal :open="showImportModal" :ui="{ width: 'sm:max-w-md' }" @update:open="showImportModal = $event">
+      <template #content>
+        <div class="p-4 space-y-4">
+          <h2 class="text-lg font-semibold text-gray-900">Import PDF / PNG</h2>
+          <p class="text-xs text-gray-500">
+            Detects section headers and products (name + price). Text-layer PDF or clear PNG/JPG. Scanned PDFs without text are not supported.
+          </p>
+          <UFormField label="Title">
+            <UInput v-model="importForm.name" placeholder="e.g. Drinks & Bites Winter 2026" />
+          </UFormField>
+          <UFormField label="Location">
+            <select v-model="importForm.location" class="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm">
+              <option value="">Select location</option>
+              <option value="Kinsbergen">Kinsbergen</option>
+              <option value="Barbea">Barbea</option>
+              <option value="l'Amour Toujours">l'Amour Toujours</option>
+            </select>
+          </UFormField>
+          <UFormField label="Start date">
+            <UInput v-model="importForm.startDate" type="date" />
+          </UFormField>
+          <UFormField label="File">
+            <input
+              ref="importFileRef"
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+              class="block w-full text-sm text-gray-500 file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm"
+              @change="onImportFileChange"
+            >
+            <p v-if="importFile" class="mt-1.5 text-xs text-gray-700">
+              Selected: <span class="font-medium">{{ importFile.name }}</span>
+              ({{ formatImportSize(importFile.size) }})
+            </p>
+            <p v-else class="mt-1.5 text-xs text-amber-700">
+              Choose a PDF or PNG to enable import.
+            </p>
+          </UFormField>
+          <p v-if="importError" class="text-xs text-red-600">{{ importError }}</p>
+          <p v-if="importing" class="text-xs text-blue-800">
+            Importing — detecting sections and products…
+          </p>
+          <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-gray-100">
+            <UButton color="neutral" variant="outline" class="justify-center" @click="showImportModal = false">
+              Cancel
+            </UButton>
+            <UButton
+              color="primary"
+              class="justify-center"
+              :loading="importing"
+              :disabled="!importFile || importing"
+              icon="i-lucide-upload"
+              @click="importFromFile"
+            >
+              {{ importing ? 'Importing…' : 'Import menu' }}
+            </UButton>
+          </div>
+        </div>
+      </template>
+    </UModal>
+
     <UModal :open="showCopyModal" :ui="{ width: 'sm:max-w-md' }" @update:open="showCopyModal = $event">
       <template #content>
         <div class="p-4 space-y-4">
@@ -140,10 +203,16 @@ definePageMeta({ layout: 'default' })
 
 const showNewMenuModal = ref(false)
 const showCopyModal = ref(false)
+const showImportModal = ref(false)
 const form = ref({ name: '', startDate: '', location: '' })
 const copyForm = ref({ copyFrom: '', name: '' })
+const importForm = ref({ name: '', startDate: '', location: '' })
+const importFile = ref<File | null>(null)
+const importFileRef = ref<HTMLInputElement | null>(null)
+const importError = ref('')
 const creating = ref(false)
 const copying = ref(false)
+const importing = ref(false)
 
 const { data: menusData, refresh: refreshMenus } = await useFetch<{ success: boolean; data: Menu[] }>('/api/menu/menus')
 const menus = computed(() => menusData.value?.data ?? [])
@@ -175,6 +244,62 @@ function openNewMenuModal() {
 function openCopyModal() {
   copyForm.value = { copyFrom: menus.value[0]?._id ?? '', name: '' }
   showCopyModal.value = true
+}
+
+function openImportModal() {
+  importForm.value = { name: '', startDate: '', location: '' }
+  importFile.value = null
+  importError.value = ''
+  if (importFileRef.value) importFileRef.value.value = ''
+  showImportModal.value = true
+}
+
+function onImportFileChange(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  importFile.value = file
+  importError.value = ''
+  if (file && !importForm.value.name.trim()) {
+    importForm.value.name = file.name.replace(/\.(pdf|png|jpe?g)$/i, '').trim()
+  }
+}
+
+function formatImportSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+async function importFromFile() {
+  // Re-sync from input in case change event was missed
+  const fromInput = importFileRef.value?.files?.[0]
+  if (fromInput && !importFile.value) importFile.value = fromInput
+  if (!importFile.value) {
+    importError.value = 'Choose a PDF or PNG file first.'
+    return
+  }
+  importing.value = true
+  importError.value = ''
+  try {
+    const body = new FormData()
+    body.append('file', importFile.value)
+    body.append('name', importForm.value.name.trim() || importFile.value.name)
+    if (importForm.value.location) body.append('location', importForm.value.location)
+    if (importForm.value.startDate) body.append('startDate', importForm.value.startDate)
+    const res = await $fetch<{ data: { _id: string } }>('/api/menu/menus/from-file', {
+      method: 'POST',
+      body,
+    })
+    showImportModal.value = false
+    if (res?.data?._id) await navigateTo(`/daily-menu-products/menu-builder-v2/${res.data._id}`)
+    await refreshMenus()
+  } catch (e: unknown) {
+    const err = e as { data?: { statusMessage?: string }; statusMessage?: string; message?: string }
+    importError.value =
+      err?.data?.statusMessage || err?.statusMessage || err?.message || 'Import failed'
+  } finally {
+    importing.value = false
+  }
 }
 
 async function createMenu() {

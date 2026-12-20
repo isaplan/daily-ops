@@ -24,7 +24,7 @@ export const DAILY_OPS_PROFIT_STATUS_RING = {
   neutral: '#B8B8B8',
 } as const
 
-/** Fixed table columns: combined + three venues (matches venue strip). */
+/** Fixed table columns: combined + active venues (matches venue strip; LAT sold). */
 export const DAILY_OPS_PROFIT_VENUE_LOCATIONS: {
   locationId: string
   label: string
@@ -32,7 +32,6 @@ export const DAILY_OPS_PROFIT_VENUE_LOCATIONS: {
 }[] = [
   { locationId: '69d6cfa63d2adf93b79d1ae7', label: 'Van Kinsbergen', short: 'VKB' },
   { locationId: '69d6cfa63d2adf93b79d1ae6', label: 'Bar Bea', short: 'BEA' },
-  { locationId: '69d6cfa73d2adf93b79d1ae8', label: "l'Amour Toujours", short: 'LAT' },
 ]
 
 export const DAILY_OPS_PROFIT_TABLE_LOCATIONS: {

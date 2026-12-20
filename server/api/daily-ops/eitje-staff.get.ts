@@ -1,16 +1,18 @@
 /**
  * @registry-id: dailyOpsEitjeStaffHubGet
  * @created: 2026-05-11T17:50:00.000Z
- * @last-modified: 2026-07-02T00:00:00.000Z
+ * @last-modified: 2026-11-08T14:05:00.000Z
  * @description: Lists staff from members collection (SSOT) enriched with Eitje API activity data
- * @last-fix: [2026-07-02] ADR-013 read-cache metadata
+ * @last-fix: [2026-11-08] Also feeds Briefing Personnel Staff sheet
  *
- * @adr-ref: ADR-001, ADR-009, ADR-013
+ * @adr-ref: ADR-001, ADR-009, ADR-013, ADR-023
  * @data-source: direct-db
  * @read-cache-json: none
  *
  * @exports-to:
  * ✓ pages/daily-ops/inbox/eitje-staff.vue (GET hub data)
+ * ✓ pages/daily-ops/staff/index.vue
+ * ✓ pages/daily-briefing/personnel/staff.vue
  */
 
 import { getDb } from '../../utils/db'

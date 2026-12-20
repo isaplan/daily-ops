@@ -6,10 +6,13 @@
 import Papa from 'papaparse'
 import * as XLSX from 'xlsx'
 import { parsePdfToRows } from './parsePdf'
+import { parseMenuImageToRows } from './parseMenuImageOcr'
+
+export type ParseMenuFileFormat = 'csv' | 'xlsx' | 'pdf' | 'image'
 
 export type ParseMenuFileResult =
-  | { success: true; format: 'csv' | 'xlsx' | 'pdf'; rows: string[][]; rowCount: number }
-  | { success: false; format: 'csv' | 'xlsx' | 'pdf'; error: string }
+  | { success: true; format: ParseMenuFileFormat; rows: string[][]; rowCount: number }
+  | { success: false; format: ParseMenuFileFormat; error: string }
 
 const WIJNKAART_DATA_START_ROW = 5
 
@@ -225,7 +228,7 @@ export function extractWijnkaartItems(rows: string[][]): { items: MappedMenuItem
 }
 
 /**
- * Parse a menu file (CSV, Excel, or PDF) into rows.
+ * Parse a menu file (CSV, Excel, PDF, or PNG/JPG) into rows.
  * Dispatches to the appropriate parser based on filename extension.
  */
 export async function parseMenuFileToRows(
@@ -236,29 +239,35 @@ export async function parseMenuFileToRows(
   const isPdf = lower.endsWith('.pdf')
   const isCsv = lower.endsWith('.csv')
   const isExcel = lower.endsWith('.xlsx') || lower.endsWith('.xls')
+  const isImage = lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')
 
   if (isCsv) {
-    const result = parseCsvToRows(buffer)
-    return result
+    return parseCsvToRows(buffer)
   }
 
   if (isExcel) {
-    const result = parseExcelToRows(buffer)
-    return result
+    return parseExcelToRows(buffer)
   }
 
   if (isPdf) {
     const result = await parsePdfToRows(buffer)
     if (result.success) {
       return { success: true, format: 'pdf', rows: result.rows, rowCount: result.rowCount }
-    } else {
-      return { success: false, format: 'pdf', error: result.error }
     }
+    return { success: false, format: 'pdf', error: result.error }
+  }
+
+  if (isImage) {
+    const result = await parseMenuImageToRows(buffer)
+    if (result.success) {
+      return { success: true, format: 'image', rows: result.rows, rowCount: result.rowCount }
+    }
+    return { success: false, format: 'image', error: result.error }
   }
 
   return {
     success: false,
     format: 'csv',
-    error: `Unsupported format: ${filename}. Supported: CSV, Excel (.xlsx, .xls), PDF (.pdf)`,
+    error: `Unsupported format: ${filename}. Supported: CSV, Excel (.xlsx, .xls), PDF (.pdf), PNG/JPG`,
   }
 }

@@ -61,11 +61,15 @@
         :inactive-member-ids="scenario.inactiveMemberIds ?? []"
         :hidden-member-ids="scenario.hiddenMemberIds ?? []"
         :targets="scenario.locationTargets ?? []"
+        :month-plans="scenario.monthPlans ?? []"
+        :day-phases="scenario.locationDayPhases ?? []"
         :rules="scenario.locationRules"
         :slot-hours="slotHours"
         :benchmarks="laborBenchmarks"
         :saving-targets="savingTargets"
         :saving-rules="savingRules"
+        :saving-month-plans="savingMonthPlans"
+        :saving-day-phases="savingDayPhases"
         :scenario-name="scenario.name"
         @update:org="onOrg"
         @update:executive="onExecutive"
@@ -74,8 +78,11 @@
         @update:venues="onVenues"
         @update:desired-hours="onDesiredHours"
         @update:desired-days="onDesiredDays"
+        @update:management-hours="onManagementHours"
         @save-targets="onSaveTargets"
         @save-rules="onSaveRules"
+        @save-month-plans="onSaveMonthPlans"
+        @save-day-phases="onSaveDayPhases"
       />
 
       <StaffOrgBoard
@@ -87,10 +94,12 @@
         :placements="scenario.placements"
         :metrics="metrics"
         :slot-hours="slotHours"
+        :day-phases="scenario.locationDayPhases ?? []"
         :location-targets="scenario.locationTargets ?? []"
         :inactive-member-ids="scenario.inactiveMemberIds ?? []"
         :hidden-member-ids="scenario.hiddenMemberIds ?? []"
         :weekday-shares="weekdayShares"
+        :month-plans="scenario.monthPlans ?? []"
         :print-title="scenario.name"
         :location-label="activeVenueLabel"
         @update:placements="onPlacements"
@@ -98,6 +107,7 @@
         @update:hidden="onHidden"
         @update:desired-days="onDesiredDays"
         @update:desired-hours="onDesiredHours"
+        @update:management-hours="onManagementHours"
       />
     </template>
   </div>
@@ -107,9 +117,9 @@
 /**
  * @registry-id: pages/staff-org/[id]
  * @created: 2026-07-22T18:00:00.000Z
- * @last-modified: 2026-08-13T14:34:30.000Z
+ * @last-modified: 2026-12-01T16:15:00.000Z
  * @description: Staff Org — TeamBuilder + RosterPlanner tabs
- * @last-fix: [2026-08-13] Pass scenario/venue labels into board PDF export
+ * @last-fix: [2026-12-01] Pass monthPlans into RosterPlanner metrics
  * @adr-ref: ADR-016
  */
 
@@ -123,11 +133,14 @@ import type {
   StaffOrgPlacement,
   StaffOrgScenario,
   StaffOrgSlotHours,
+  StaffOrgLocationDayPhases,
   StaffOrgVenue,
+  StaffOrgVenueMonthPlan,
 } from '~/types/staff-org'
 import { defaultStaffOrgVenues } from '~/utils/staffOrg/defaultVenues'
 import { buildSlotMetrics } from '~/utils/staffOrg/buildSlotMetrics'
-import { isZzpRole, roleFromContractType } from '~/utils/staffOrg/seedOrgAssignments'
+import { rebalanceContractHours } from '~/utils/staffOrg/contractHours'
+import { roleFromContractType } from '~/utils/staffOrg/seedOrgAssignments'
 import { classifyStaffContractType } from '~/utils/dailyOpsStaffContractBuckets'
 import {
   isNeedMemberId,
@@ -184,19 +197,30 @@ watch(
   },
   { immediate: true },
 )
-/** RosterPlanner: FT by venue org; ZZP always (every location). Hidden out. */
+/**
+ * RosterPlanner pool: ZZP always; FT/PT only if on an open-venue org row
+ * or home is an open venue (drops sold LAT orphans with no open assignment).
+ * Inactive still included for the Not-active panel; hidden out.
+ */
 const rosterForBoard = computed(() => {
   const s = scenario.value
   if (!s) return []
   const inactive = new Set(s.inactiveMemberIds ?? [])
   const hidden = new Set(s.hiddenMemberIds ?? [])
+  const openVenueIds = new Set(
+    (s.venues?.length ? s.venues : defaultStaffOrgVenues())
+      .filter((v) => v.status === 'open')
+      .map((v) => v.locationId),
+  )
   const assignedHere = new Set(
     (s.orgAssignments ?? [])
       .filter((a) => a.locationId === locationId.value)
       .map((a) => a.memberId),
   )
-  const assignedAnywhere = new Set(
-    (s.orgAssignments ?? []).map((a) => a.memberId),
+  const assignedAtOpen = new Set(
+    (s.orgAssignments ?? [])
+      .filter((a) => openVenueIds.has(a.locationId))
+      .map((a) => a.memberId),
   )
   return s.roster.filter((m) => {
     if (hidden.has(m.memberId)) return false
@@ -204,31 +228,65 @@ const rosterForBoard = computed(() => {
     // ZZP fill gaps at any venue — ignore home-org location
     if (classifyStaffContractType(m.contractType) === 'zzp') return true
     if (assignedHere.has(m.memberId)) return true
-    if (!assignedAnywhere.has(m.memberId)) return true
-    return false
+    // Assigned only at another open venue → stay off this location's pool
+    if (assignedAtOpen.has(m.memberId)) return false
+    const home = m.homeLocationId?.trim() || null
+    // Truly unassigned FT/PT: only if home is still an open scenario venue
+    return Boolean(home && openVenueIds.has(home))
   })
 })
 
-/** September weekday mix by default (historical 2024–2025). */
-const planningMonth = ref(9)
+/** Selected Period plan months for this venue → prior-year weekday mix. */
+const planningPlanMonths = computed(() => {
+  const plan = (scenario.value?.monthPlans ?? []).find(
+    (p) => p.locationId === locationId.value,
+  )
+  const selected = (plan?.months ?? [])
+    .filter((m) => m.selected !== false)
+    .map((m) => m.month)
+    .filter(Boolean)
+    .sort()
+  return selected
+})
+
+const planningMonthsKey = computed(() => planningPlanMonths.value.join(',') || 'none')
 
 const { data: shareData } = await useAsyncData(
-  () => `staff-org-wd-share-${locationId.value}-${planningMonth.value}`,
-  () => $fetch<{
-    success: boolean
-    data: { shares: Array<{ weekday: number; share: number }> }
-  }>(
-    `/api/staff-org/weekday-revenue-share?locationId=${locationId.value}&month=${planningMonth.value}&years=2024,2025`,
-  ),
-  { watch: [locationId, planningMonth] },
+  () => `staff-org-wd-share-${locationId.value}-${planningMonthsKey.value}`,
+  () => {
+    const months = planningPlanMonths.value
+    if (!months.length) {
+      return Promise.resolve({
+        success: true as const,
+        data: { shares: [] as Array<{ weekday: number; share: number }> },
+      })
+    }
+    const qs = new URLSearchParams({
+      locationId: locationId.value,
+      months: months.join(','),
+    })
+    return $fetch<{
+      success: boolean
+      data: { shares: Array<{ weekday: number; share: number }> }
+    }>(`/api/staff-org/weekday-revenue-share?${qs.toString()}`)
+  },
+  { watch: [locationId, planningMonthsKey] },
 )
 
-const weekdayShares = computed(() =>
-  (shareData.value?.data.shares ?? []).map((s) => ({
+const weekdayShares = computed(() => {
+  const raw = shareData.value?.data.shares ?? []
+  const mapped = raw.map((s) => ({
     weekday: s.weekday as 0 | 1 | 2 | 3 | 4 | 5 | 6,
     share: s.share,
-  })),
-)
+  }))
+  const sum = mapped.reduce((a, s) => a + s.share, 0)
+  if (sum > 0.01) return mapped
+  // No period months / no history yet — flat week so Rev.Est still shows
+  return ([0, 1, 2, 3, 4, 5, 6] as const).map((weekday) => ({
+    weekday,
+    share: 1 / 7,
+  }))
+})
 
 const { data: benchmarkData } = await useAsyncData(
   'staff-org-labor-benchmarks',
@@ -245,6 +303,8 @@ const SAVE_TOAST_ID = 'staff-org-save'
 
 const savingRules = ref(false)
 const savingTargets = ref(false)
+const savingMonthPlans = ref(false)
+const savingDayPhases = ref(false)
 const refreshingRoster = ref(false)
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let patchChain: Promise<void> = Promise.resolve()
@@ -313,6 +373,12 @@ function boardPatchBody(extra: Record<string, unknown> = {}): Record<string, unk
       memberId: m.memberId,
       desiredWeeklyDays: m.desiredWeeklyDays ?? null,
     }))
+  const rosterManagementHours = s.roster
+    .filter((m) => m.managementWeeklyHours !== undefined)
+    .map((m) => ({
+      memberId: m.memberId,
+      managementWeeklyHours: m.managementWeeklyHours ?? null,
+    }))
   return {
     orgAssignments: s.orgAssignments ?? [],
     executiveAssignments: s.executiveAssignments ?? [],
@@ -322,6 +388,7 @@ function boardPatchBody(extra: Record<string, unknown> = {}): Record<string, unk
     venues: s.venues,
     ...(rosterDesiredHours.length ? { rosterDesiredHours } : {}),
     ...(rosterDesiredDays.length ? { rosterDesiredDays } : {}),
+    ...(rosterManagementHours.length ? { rosterManagementHours } : {}),
     ...extra,
   }
 }
@@ -368,6 +435,27 @@ function onDesiredDays (memberId: string, days: number | null) {
   data.value.data.scenario.roster = data.value.data.scenario.roster.map((m) =>
     m.memberId === memberId ? { ...m, desiredWeeklyDays: days } : m,
   )
+  data.value.data.scenario.placements = rebalanceContractHours(
+    data.value.data.scenario.placements,
+    data.value.data.scenario.roster,
+    [memberId],
+  )
+  recomputeLocalMetrics()
+  scheduleBoardSave()
+}
+
+function onManagementHours (memberId: string, hours: number | null) {
+  if (!data.value?.data.scenario) return
+  data.value.data.scenario.roster = data.value.data.scenario.roster.map((m) =>
+    m.memberId === memberId ? { ...m, managementWeeklyHours: hours } : m,
+  )
+  // Rebalance placements so cell hours use floor remainder
+  data.value.data.scenario.placements = rebalanceContractHours(
+    data.value.data.scenario.placements,
+    data.value.data.scenario.roster,
+    [memberId],
+  )
+  recomputeLocalMetrics()
   scheduleBoardSave()
 }
 
@@ -458,12 +546,18 @@ function onPlacements(placements: StaffOrgPlacement[]) {
   const s = data.value.data.scenario
   s.placements = placements
 
-  // Ensure TeamBuilder org row exists when someone is dropped on the roster
+  /**
+   * Ensure TeamBuilder org rows for every placement team.
+   * FT may split week across teams (e.g. 3× bar + 1× bediening) — do NOT wipe
+   * other-team org rows or server placementsForOrg drops the rest of the week.
+   */
   let org = [...(s.orgAssignments ?? [])]
   let orgChanged = false
   const rosterById = new Map(s.roster.map((m) => [m.memberId, m]))
+  const lid = locationId.value
+
   for (const p of placements) {
-    if (p.locationId !== locationId.value) continue
+    if (p.locationId !== lid) continue
     if (isNeedMemberId(p.memberId)) continue
     const has = org.some(
       (a) => a.memberId === p.memberId && a.locationId === p.locationId && a.team === p.team,
@@ -472,9 +566,6 @@ function onPlacements(placements: StaffOrgPlacement[]) {
     const member = rosterById.get(p.memberId)
     const role = roleFromContractType(member?.contractType ?? '')
       || (needBucketFromMemberId(p.memberId) === 'zzp' ? 'zzp' : 'ft')
-    if (!isZzpRole(role)) {
-      org = org.filter((a) => !(a.memberId === p.memberId && a.locationId === p.locationId))
-    }
     org.push({
       memberId: p.memberId,
       locationId: p.locationId,
@@ -483,6 +574,27 @@ function onPlacements(placements: StaffOrgPlacement[]) {
     })
     orgChanged = true
   }
+
+  // Drop org teams at this venue that no longer have any placement (split moved away).
+  const neededTeam = new Set(
+    placements
+      .filter((p) => p.locationId === lid && !isNeedMemberId(p.memberId))
+      .map((p) => `${p.memberId}|${p.team}`),
+  )
+  const pruned = org.filter((a) => {
+    if (a.locationId !== lid) return true
+    const memberPlacedHere = placements.some(
+      (p) => p.memberId === a.memberId && p.locationId === lid,
+    )
+    // Keep TeamBuilder-only org when not on roster board yet
+    if (!memberPlacedHere) return true
+    return neededTeam.has(`${a.memberId}|${a.team}`)
+  })
+  if (pruned.length !== org.length) {
+    org = pruned
+    orgChanged = true
+  }
+
   if (orgChanged) {
     s.orgAssignments = org
     const orgIds = new Set(org.map((a) => a.memberId))
@@ -526,6 +638,37 @@ async function onSaveTargets(locationTargets: StaffOrgLocationTargets[]) {
     showSaveToast('Budget targets saved', 'green', 2200)
   } finally {
     savingTargets.value = false
+  }
+}
+
+async function onSaveMonthPlans (payload: {
+  monthPlans: StaffOrgVenueMonthPlan[]
+  locationTargets: StaffOrgLocationTargets[]
+}) {
+  savingMonthPlans.value = true
+  try {
+    if (data.value?.data.scenario) {
+      data.value.data.scenario.monthPlans = payload.monthPlans
+      data.value.data.scenario.locationTargets = payload.locationTargets
+    }
+    await flushBoardSave({
+      monthPlans: payload.monthPlans,
+      locationTargets: payload.locationTargets,
+    })
+  } finally {
+    savingMonthPlans.value = false
+  }
+}
+
+async function onSaveDayPhases (locationDayPhases: StaffOrgLocationDayPhases[]) {
+  savingDayPhases.value = true
+  try {
+    if (data.value?.data.scenario) {
+      data.value.data.scenario.locationDayPhases = locationDayPhases
+    }
+    await flushBoardSave({ locationDayPhases })
+  } finally {
+    savingDayPhases.value = false
   }
 }
 

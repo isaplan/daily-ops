@@ -275,6 +275,40 @@
           </NuxtLink>
         </li>
       </ul>
+      <!-- Daily Briefing environment -->
+      <ul v-else-if="activeEnvironment === 'daily-briefing'" class="space-y-1">
+        <li>
+          <UTooltip v-if="collapsed" text="Briefing" :popper="{ placement: 'right' }">
+            <NuxtLink to="/daily-briefing" :class="navLinkClass(isDailyBriefingHome)">
+              <UIcon name="i-lucide-clipboard-check" class="size-5 shrink-0" />
+              <span v-if="!collapsed">Briefing</span>
+            </NuxtLink>
+          </UTooltip>
+          <NuxtLink v-else to="/daily-briefing" :class="navLinkClass(isDailyBriefingHome)">
+            <UIcon name="i-lucide-clipboard-check" class="size-4 shrink-0" />
+            <span>Briefing</span>
+          </NuxtLink>
+        </li>
+        <li>
+          <UTooltip v-if="collapsed" text="Workforce" :popper="{ placement: 'right' }">
+            <NuxtLink
+              :to="{ path: '/daily-briefing/workforce', query: { period: 'today', location: 'all', team: 'all' } }"
+              :class="navLinkClass(isDailyBriefingWorkforce)"
+            >
+              <UIcon name="i-lucide-users" class="size-5 shrink-0" />
+              <span v-if="!collapsed">Workforce</span>
+            </NuxtLink>
+          </UTooltip>
+          <NuxtLink
+            v-else
+            :to="{ path: '/daily-briefing/workforce', query: { period: 'today', location: 'all', team: 'all' } }"
+            :class="navLinkClass(isDailyBriefingWorkforce)"
+          >
+            <UIcon name="i-lucide-users" class="size-4 shrink-0" />
+            <span>Workforce</span>
+          </NuxtLink>
+        </li>
+      </ul>
       <!-- Daily Menu & Products environment -->
       <ul v-else-if="activeEnvironment === 'daily-menu-products'" class="space-y-1">
         <li>
@@ -571,6 +605,13 @@ const isProjects = computed(() => route.path === '/notes/projects')
 const isReportsDashboard = computed(() => route.path === '/weekly-reports')
 const isAllReports = computed(() => route.path === '/weekly-reports/all')
 const isStaffOrgList = computed(() => route.path === '/staff-org' || route.path.startsWith('/staff-org/'))
+const isDailyBriefingHome = computed(
+  () => route.path === '/daily-briefing' || route.path === '/daily-briefing/',
+)
+const isDailyBriefingWorkforce = computed(() =>
+  route.path.startsWith('/daily-briefing/workforce')
+  || route.path.startsWith('/daily-briefing/personnel'),
+)
 const dmpPath = computed(() => route.path.replace(/\/$/, '') || '/')
 const isDmpOverview = computed(() => dmpPath.value === '/daily-menu-products')
 const isDmpUploader = computed(() => dmpPath.value === '/daily-menu-products/product-uploader')

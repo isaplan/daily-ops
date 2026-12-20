@@ -1,10 +1,10 @@
 /**
  * @registry-id: staffOrgSeedRoster
  * @created: 2026-07-22T18:00:00.000Z
- * @last-modified: 2026-08-13T12:10:00.000Z
+ * @last-modified: 2026-11-30T17:30:00.000Z
  * @description: Load FT/PT/ZZP roster — active OR worked in last 3 months
- * @last-fix: [2026-08-13] Always include Alvinio + Bas Butters as ZZP (even if inactive / missing contract)
- * @adr-ref: ADR-016
+ * @last-fix: [2026-11-30] Pretty name from email; PT cph ×1.05
+ * @adr-ref: ADR-016, ADR-020
  *
  * @exports-to:
  * ✓ server/utils/staffOrg/scenarioRepo.ts
@@ -16,6 +16,7 @@ import { ObjectId } from 'mongodb'
 import type { StaffOrgRosterMember, StaffOrgTeam } from '~/types/staff-org'
 import { classifyStaffContractType } from '~/utils/dailyOpsStaffContractBuckets'
 import { weeklyHoursFromContractType } from '~/utils/dailyOpsLeerlingWageFallback'
+import { resolveCostPerHour } from '~/server/utils/memberCompensationRevisions'
 
 /** Look-back for “worked at a venue recently”. */
 const RECENT_WORK_DAYS = 90
@@ -53,9 +54,21 @@ function normName(s: string): string {
     .replace(/[^a-z0-9]+/g, '')
 }
 
+/** Email-as-name → "Tijmen Vroom" from tijmen.vroom06@… */
+function prettyMemberName (row: { name?: unknown; email?: unknown }): string {
+  const raw = String(row.name ?? '').trim()
+  if (raw && !raw.includes('@')) return raw
+  const email = String(row.email ?? raw).trim()
+  const local = (email.split('@')[0] || '').replace(/\d+$/g, '')
+  const parts = local.split(/[._+-]+/).filter(Boolean)
+  if (!parts.length) return raw || email || 'Unknown'
+  return parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ')
+}
+
 function inferTeamHint(raw: unknown): StaffOrgTeam | null {
   const s = String(raw ?? '').toLowerCase()
-  if (s.includes('keuken') || s.includes('kitchen') || s.includes('afwas')) return 'keuken'
+  if (s.includes('afwas') || s.includes('dish')) return 'afwas'
+  if (s.includes('keuken') || s.includes('kitchen')) return 'keuken'
   if (s.includes('bar') && !s.includes('barbea') && !s.includes('bar bea')) return 'bar'
   if (s === 'bar') return 'bar'
   if (/\bbar\b/.test(s)) return 'bar'
@@ -287,13 +300,18 @@ export async function seedRosterFromMembers(db: Db): Promise<StaffOrgRosterMembe
 
     const hourlyRate =
       toNum(row.hourly_rate) || toNum(row.hourly_wage) || (opts?.defaultHourly ?? 0)
-    const costPerHour = toNum(row.cost_per_hour) || hourlyRate
-    const teamHint = inferTeamHint(row.team_name ?? row.team)
+    const costPerHour =
+      resolveCostPerHour(contractType, hourlyRate || null, toNum(row.cost_per_hour) || null)
+      ?? hourlyRate
+    const displayName = opts?.displayName ?? prettyMemberName(row)
+    let teamHint = inferTeamHint(row.team_name ?? row.team)
       ?? inferTeamHint(hoursCtx.get(nameKey)?.team)
+      ?? inferTeamHint(hoursCtx.get(normName(displayName))?.team)
+    if (/^afwas\b/i.test(displayName)) teamHint = 'afwas'
 
     out.push({
       memberId: id,
-      name: opts?.displayName ?? String(row.name ?? 'Unknown'),
+      name: displayName,
       teamHint,
       contractType,
       weeklyContractHours: weeklyHoursFromContractType(contractType),

@@ -1,9 +1,9 @@
 /**
  * @registry-id: eitjeLoadedCostEmployerStages
  * @created: 2026-05-14T00:00:00.000Z
- * @last-modified: 2026-08-05T00:05:00.000Z
- * @description: Nul-uren employer cph override + per-shift loaded_cost for Eitje rebuild pipeline.
- * @last-fix: [2026-08-05] ADR-020: nul-uren 1.56 is fallback; employer loaded_cost must match Finance
+ * @last-modified: 2026-11-30T17:30:00.000Z
+ * @description: Nul-uren payroll cph override + per-shift loaded_cost for Eitje rebuild pipeline.
+ * @last-fix: [2026-11-30] Nul-uren = hourly × 1.05 payroll fee (not FT 1.56)
  *
  * @adr-ref: ADR-001, ADR-020
  *
@@ -11,11 +11,11 @@
  *   ✓ server/services/eitjeRebuildAggregationService.ts
  */
 
-import { aggIsNumeric, LOADED_FALLBACK_RATIO } from './eitjeLoadedCostShared'
+import { aggIsNumeric, LOADED_FALLBACK_RATIO, NUL_UREN_PAYROLL_RATIO } from './eitjeLoadedCostShared'
 
 /**
  * When matched contract_type contains "nul", replace resolved cost_per_hour with
- * bruto hourly_rate × LOADED_FALLBACK_RATIO (employer cost per hour).
+ * bruto hourly_rate × NUL_UREN_PAYROLL_RATIO (5% payroll bureau fee).
  */
 export const EITJE_NUL_UREN_EMPLOYER_CPH_OVERRIDE = {
   $addFields: {
@@ -41,7 +41,7 @@ export const EITJE_NUL_UREN_EMPLOYER_CPH_OVERRIDE = {
             aggIsNumeric('$hourly_rate'),
           ],
         },
-        { $multiply: ['$hourly_rate', LOADED_FALLBACK_RATIO] },
+        { $multiply: ['$hourly_rate', NUL_UREN_PAYROLL_RATIO] },
         '$cost_per_hour',
       ],
     },
@@ -90,7 +90,7 @@ export const EITJE_LOADED_COST_FIELDS = {
                     aggIsNumeric('$hourly_rate'),
                   ],
                 },
-                'nul-uren-employer-1.56',
+                'nul-uren-payroll-1.05',
                 {
                   $cond: [
                     aggIsNumeric('$$memberCph'),

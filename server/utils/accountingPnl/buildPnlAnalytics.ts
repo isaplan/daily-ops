@@ -1,14 +1,15 @@
 /**
  * @registry-id: buildPnlAnalytics
  * @created: 2026-08-11T12:55:00.000Z
- * @last-modified: 2026-08-11T13:05:00.000Z
+ * @last-modified: 2026-11-23T18:10:00.000Z
  * @description: Finance Analytics from sealed accounting_pnl_benchmark months
- * @last-fix: [2026-08-11] Attach monthly active staff FT/PT/ZZP (period-cache)
+ * @last-fix: [2026-11-23] Labor € splits contract/flex/zzp/additional for Briefing PnL
  * @adr-ref: ADR-022, ADR-004
  *
  * @exports-to:
  * ✓ server/api/daily-ops/finance/analytics.get.ts
  * ✓ server/api/daily-ops/finance/analytics/staff.get.ts
+ * ✓ pages/daily-briefing/pnl.vue
  */
 
 import type { Db } from 'mongodb'
@@ -27,6 +28,11 @@ import {
   ACCOUNTING_PNL_MONTH_LONG_LABELS,
 } from '~/utils/accountingPnlData'
 import { formatAccountingPnlCompact } from '~/utils/accountingPnlFormat'
+import {
+  fixedLonenFromLines,
+  flexLonenFromLines,
+} from '~/utils/accountingPnlBreakEvenMath'
+import { normalizeLaborLonenLines } from '~/utils/accountingPnlGrandchildLines'
 import { fetchSealedMonthlyPnlRows } from '~/server/utils/accountingPnl/fetchSealedMonthlyPnlRows'
 import { fetchStaffDailyLaborRows } from '~/server/utils/dailyOpsStaff/fetchStaffDailyLabor'
 
@@ -65,16 +71,54 @@ function locationIdForVenue (venue: AccountingPnlVenueId): string | undefined {
   return undefined
 }
 
+function laborSplitsFromRow (row: AccountingPnlRow): {
+  labor_contract: number
+  labor_flex: number
+  labor_zzp: number
+  labor_additional: number
+} {
+  const lines = normalizeLaborLonenLines(row.laborLonenLines)
+  const contract = fixedLonenFromLines(lines)
+  const flexAll = flexLonenFromLines(lines)
+  const zzp = Number(lines.inhuurOverhead) || 0
+  const flex = round2(Math.max(0, flexAll - zzp))
+  const additional = round2(
+    (Number(row.laborSocialeLasten) || 0)
+    + (Number(row.laborPensioen) || 0)
+    + (Number(row.laborOverig) || 0),
+  )
+  if (contract + flex + zzp <= 0 && (Number(row.labor) || 0) > 0) {
+    return {
+      labor_contract: round2(Number(row.labor) || 0),
+      labor_flex: 0,
+      labor_zzp: 0,
+      labor_additional: 0,
+    }
+  }
+  return {
+    labor_contract: round2(contract),
+    labor_flex: flex,
+    labor_zzp: round2(zzp),
+    labor_additional: additional,
+  }
+}
+
 function pointFromRow (year: number, month: number, row: AccountingPnlRow): AccountingPnlAnalyticsPoint {
   const revenue = row.revenue
+  const laborSplit = laborSplitsFromRow(row)
   return {
     date: monthKey(year, month),
     label: monthLabel(year, month),
     year,
     month,
     revenue,
+    revenue_food: row.revenueFood,
+    revenue_bev: row.revenueBeverage,
     labor: row.labor,
+    ...laborSplit,
     cogs: row.cogs,
+    cogs_food: row.cogsFood,
+    cogs_bev: row.cogsBeverage,
     fixed: row.fixed,
     result: row.result,
     labor_pct: pctOf(row.labor, revenue),

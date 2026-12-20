@@ -68,13 +68,14 @@ function clipSlot(
 export function buildOpeningSlotHours(): StaffOrgSlotHours[] {
   const out: StaffOrgSlotHours[] = []
   const weekdays = [0, 1, 2, 3, 4, 5, 6] as StaffOrgWeekday[]
-  const teams: StaffOrgTeam[] = ['bediening', 'keuken', 'bar']
+  const teams: StaffOrgTeam[] = ['afwas', 'bediening', 'keuken', 'bar']
   const slots = ['day', 'evening'] as const
 
   for (const venue of DAILY_OPS_VENUE_OPENING_HOURS) {
     for (const weekday of weekdays) {
       for (const team of teams) {
-        const weekly = team === 'keuken' ? venue.kitchen : venue.service
+        // Afwas follows kitchen open hours (dish pit during keuken service).
+        const weekly = team === 'keuken' || team === 'afwas' ? venue.kitchen : venue.service
         const dayHours = weekly[weekday as VenueWeekdayIndex]
         for (const slot of slots) {
           const clipped = clipSlot(dayHours, slot)

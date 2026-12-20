@@ -22,16 +22,51 @@
             <div v-if="menu.copiedFromMenuId" class="mt-1 text-xs text-gray-500">Copied from menu: {{ menu.copiedFromMenuId }}</div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <UButton size="sm" variant="outline" icon="i-lucide-file-spreadsheet" @click="exportExcel(false)">
-              Export Excel (full)
-            </UButton>
-            <UButton size="sm" variant="outline" icon="i-lucide-file-output" @click="exportExcel(true)">
-              Printed menu only
-            </UButton>
-            <UButton size="sm" variant="outline" @click="showEditMenu = true">Edit menu details</UButton>
             <UButton
               size="sm"
+              color="neutral"
               variant="outline"
+              class="cursor-pointer border border-gray-300 bg-white hover:bg-gray-50"
+              icon="i-lucide-eye"
+              :loading="previewLoading"
+              @click="openPrintedPreview"
+            >
+              Preview printed menu
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="cursor-pointer border border-gray-300 bg-white hover:bg-gray-50"
+              icon="i-lucide-file-spreadsheet"
+              @click="exportExcel(false)"
+            >
+              Export Excel (full)
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="cursor-pointer border border-gray-300 bg-white hover:bg-gray-50"
+              icon="i-lucide-file-output"
+              @click="exportExcel(true)"
+            >
+              Printed menu only
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="cursor-pointer border border-gray-300 bg-white hover:bg-gray-50"
+              @click="showEditMenu = true"
+            >
+              Edit menu details
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              class="cursor-pointer border border-gray-300 bg-white hover:bg-gray-50"
               icon="i-lucide-calculator"
               @click="openBulkCalculation"
             >
@@ -117,6 +152,71 @@
           <div class="flex justify-end gap-2">
             <UButton color="neutral" variant="ghost" @click="showEditMenu = false">Cancel</UButton>
             <UButton :loading="saving" @click="saveEditMenu">Save</UButton>
+          </div>
+        </div>
+      </template>
+    </UModal>
+
+    <UModal :open="showPrintedPreview" :ui="{ width: 'sm:max-w-lg' }" @update:open="showPrintedPreview = $event">
+      <template #content>
+        <div class="p-4 space-y-4 max-h-[80vh] flex flex-col">
+          <div>
+            <h2 class="text-lg font-semibold text-gray-900">Printed menu preview</h2>
+            <p class="text-xs text-gray-500 mt-0.5">
+              Same items as “Printed menu only” export (Show on Printed Menu ≠ off).
+            </p>
+          </div>
+          <div v-if="previewError" class="text-sm text-red-600">{{ previewError }}</div>
+          <div v-else-if="previewLoading" class="text-sm text-gray-500 py-8 text-center">Loading preview…</div>
+          <div v-else-if="printedPreview" class="overflow-y-auto flex-1 min-h-0 space-y-5 pr-1">
+            <div class="border-b border-gray-200 pb-3">
+              <p class="text-xl font-semibold text-gray-900">{{ printedPreview.menuName }}</p>
+              <p v-if="printedPreview.location || printedPreview.startDate" class="text-xs text-gray-500 mt-1">
+                <span v-if="printedPreview.location">{{ printedPreview.location }}</span>
+                <span v-if="printedPreview.location && printedPreview.startDate"> · </span>
+                <span v-if="printedPreview.startDate">{{ formatDate(printedPreview.startDate) }}</span>
+              </p>
+            </div>
+            <div v-if="printedPreview.sections.length === 0" class="text-sm text-gray-500 py-4">
+              No products marked for the printed menu.
+            </div>
+            <section v-for="(sec, si) in printedPreview.sections" :key="si" class="space-y-3">
+              <h3 class="text-sm font-bold uppercase tracking-wide text-gray-900">{{ sec.name }}</h3>
+              <div v-for="(sub, subi) in sec.subsections" :key="subi" class="space-y-1.5">
+                <p
+                  v-if="sub.name && sub.name !== 'All' && sec.subsections.length > 1"
+                  class="text-xs font-semibold text-gray-600"
+                >
+                  {{ sub.name }}
+                </p>
+                <ul class="space-y-1">
+                  <li
+                    v-for="line in sub.lines"
+                    :key="line.productId"
+                    class="flex items-baseline justify-between gap-3 text-sm text-gray-800"
+                  >
+                    <span class="min-w-0">{{ line.displayName }}</span>
+                    <span class="shrink-0 tabular-nums text-gray-700">
+                      {{ line.priceIncVat != null ? formatPreviewPrice(line.priceIncVat) : '–' }}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </section>
+          </div>
+          <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-gray-100">
+            <UButton color="neutral" variant="outline" class="justify-center" @click="showPrintedPreview = false">
+              Close
+            </UButton>
+            <UButton
+              color="primary"
+              class="justify-center"
+              icon="i-lucide-download"
+              :disabled="!printedPreview?.lines?.length"
+              @click="exportExcel(true)"
+            >
+              Download Excel (printed)
+            </UButton>
           </div>
         </div>
       </template>
@@ -983,6 +1083,23 @@ const selectedSubsection = computed(() => {
 })
 
 const showEditMenu = ref(false)
+const showPrintedPreview = ref(false)
+const previewLoading = ref(false)
+const previewError = ref('')
+type PrintedPreviewPayload = {
+  menuName: string
+  location?: string
+  startDate?: string
+  sections: Array<{
+    name: string
+    subsections: Array<{
+      name: string
+      lines: Array<{ productId: string; displayName: string; priceIncVat: number | null }>
+    }>
+  }>
+  lines: Array<{ productId: string }>
+}
+const printedPreview = ref<PrintedPreviewPayload | null>(null)
 const showNewSection = ref(false)
 const showNewSubsection = ref(false)
 const showSectionDefaultsModal = ref(false)
@@ -2317,9 +2434,33 @@ async function exportExcel(printedOnly: boolean) {
   const blob = await $fetch<Blob>(url, { responseType: 'blob' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = `${menu?.name ?? 'menu'}${printedOnly ? '-printed' : ''}.xlsx`
+  a.download = `${menu.value?.name ?? 'menu'}${printedOnly ? '-printed' : ''}.xlsx`
   a.click()
   URL.revokeObjectURL(a.href)
+}
+
+async function openPrintedPreview() {
+  if (!menuId.value) return
+  showPrintedPreview.value = true
+  previewLoading.value = true
+  previewError.value = ''
+  printedPreview.value = null
+  try {
+    const res = await $fetch<{ success: boolean; data: PrintedPreviewPayload }>(
+      `/api/menu/menus/${menuId.value}/export/preview?printedOnly=true`
+    )
+    printedPreview.value = res.data
+  } catch (e: unknown) {
+    const err = e as { data?: { statusMessage?: string }; statusMessage?: string; message?: string }
+    previewError.value =
+      err?.data?.statusMessage || err?.statusMessage || err?.message || 'Failed to load preview'
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+function formatPreviewPrice(n: number): string {
+  return `€${n.toFixed(2).replace('.', ',')}`
 }
 
 function productNameForId(pid: string): string {

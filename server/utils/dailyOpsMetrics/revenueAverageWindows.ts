@@ -1,9 +1,9 @@
 /**
  * @registry-id: revenueAverageWindows
  * @created: 2026-07-25T11:20:00.000Z
- * @last-modified: 2026-07-26T20:55:00.000Z
+ * @last-modified: 2026-11-08T13:05:00.000Z
  * @description: Pure date-window builders for revenue averages + YoY
- * @last-fix: [2026-07-26] Labels AVG SUN (6) / AVG WEEK (6) / AVG MONTH (3)
+ * @last-fix: [2026-11-08] averageLabel accepts weekday lookback count
  * @adr-ref: ADR-004
  *
  * @exports-to:
@@ -106,8 +106,14 @@ export function sameMonthLastYear (ymd: string): DateRange {
   return { startDate: `${key}-01`, endDate: monthEndYmd(key) }
 }
 
-export function averageLabel (kind: RevenueAverageKind, weekdayName: string): string {
-  if (kind === 'weekday') return `AVG ${weekdayName.slice(0, 3).toUpperCase()} (6)`
+export function averageLabel (
+  kind: RevenueAverageKind,
+  weekdayName: string,
+  weekdayLookback = 6,
+): string {
+  if (kind === 'weekday') {
+    return `AVG ${weekdayName.slice(0, 3).toUpperCase()} (${weekdayLookback})`
+  }
   if (kind === 'weeks') return 'AVG WEEK (6)'
   return 'AVG MONTH (3)'
 }

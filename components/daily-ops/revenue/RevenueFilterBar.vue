@@ -110,7 +110,6 @@
         <option value="all">Alle zaken</option>
         <option value="69d6cfa63d2adf93b79d1ae7">Van Kinsbergen</option>
         <option value="69d6cfa63d2adf93b79d1ae6">Bar Bea</option>
-        <option value="69d6cfa73d2adf93b79d1ae8">l'Amour Toujours</option>
       </select>
     </div>
 

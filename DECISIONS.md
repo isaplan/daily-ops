@@ -489,6 +489,16 @@ API endpoint (`bundle.get.ts`) intelligently serves from the appropriate cache l
 
 **Amendment (2026-07-28):** TeamBuilder roles split PT into **PT Sr** (`pt_sr`, fixed days/week intent) above **PT** (`pt`, flexible). Scenario roster may store planner `desiredWeeklyHours` (u/w available/wanted) for PT / PT Sr; survives roster sync via memberId merge. Not auto-classified from contract CSV yet — drag into lane + set hours in UI.
 
+**Amendment (2026-11-24) — Period / month plans:** Scenario stores `monthPlans[]` per venue (selected `YYYY-MM` rows: prior sealed P&L revenue same month prior year, growth %, editable target € and €/h). TeamBuilder Budget/Rules panel swaps the Unassigned aside for **Period plan**. Averages of selected months write into existing `locationTargets.estimatedMonthlyRevenue` / `minLaborProductivity` (board FT/PT/ZZP math unchanged). Prior seed: `GET /api/staff-org/prior-revenue` → `accounting_pnl_benchmark` only (no Daily Ops GET invent). Free month multi-select (no quarter pre-selector).
+
+**Amendment (2026-12-01) — Period plan base = selected month sealed:** Selecting months means “use these sealed actuals to forecast upcoming / next year.” Base € = Finance sealed revenue for the **selected** `YYYY-MM` when present; only if that month is unsealed → same month prior year. Growth % then shapes targets; averages still feed `locationTargets`. Fixes Jan–Mar 2026 wrongly seeding from 2025.
+
+**Amendment (2026-11-26) — Afwas RosterPlanner lane:** `StaffOrgTeam` includes `afwas`. RosterPlanner swimlane order: Afwas → Keuken → Bar → Bediening. Afwas open hours follow kitchen. Cards named `Afwas*` (and `teamHint=afwas`) migrate off Keuken onto Afwas on serialize. TeamBuilder columns stay Keuken/Bediening/Bar. Hours/day on cards = weekly hours ÷ `desiredWeeklyDays` (e.g. Hannah 38÷4).
+
+**Amendment (2026-11-26) — FT management / MT hours:** Scenario roster may store `managementWeeklyHours` (u/w). Editable on FT card back (TeamBuilder + RosterPlanner). Cap ≈ 1 day/w (`contract ÷ d/w`). Floor / roster pool = contract − MT; labor € still uses full contract. Example: Casper 4 MT → 34u/w floor.
+
+**Amendment (2026-11-26) — Day phases (Hours tab):** Scenario `locationDayPhases[]` per venue × kind (`kitchen` | `afwas` | `service`) with **per-weekday** `days[]` cells (`startup` / `openHours` / `clean` + editable `openAt`/`closeAt`; `closeHours` unused / 0). TeamBuilder **Hours** aside rows: Start · Open (clocks + derived u) · Clean. Clocks seeded from `dailyOpsVenueOpeningHours` (kitchen/afwas → kitchen SSOT) and overridable in-scenario. Available hours = sum of day cells (service pot split bediening↔bar by guest-open share).
+
 **Apply map:**
 
 | Surface | File |
@@ -591,13 +601,15 @@ API endpoint (`bundle.get.ts`) intelligently serves from the appropriate cache l
 **Decision:**
 
 1. **SSOT for dashboard labor €:** Snapshot / read-cache `loaded_cost` = **employer cost the owner pays**, not raw wage.
-2. **FT and flex both load** to employer cost. Nul-uren ×1.56 is a fallback, not the full story. ZZP stays hourly (invoice) unless Finance proves otherwise.
+2. **FT** loads to full employer cost (stored `cost_per_hour` / Finance calibration). **Nul-uren (PT)** is payrolled: owner cost = **hourly × 1.05** (5% bureau fee only) — not FT sociale/pensioen ×1.56. **ZZP** stays invoice hourly unless Finance proves otherwise.
 3. **Calibration source:** Sealed Finance months (`labor`, `laborLonen`, sociale, pensioen, overig, Lonen lines). Target: after seal, ops monthly `loaded_cost` vs Finance labor within **≤2%** preferred, **≤5%** hard fail → ops notification (ADR-021).
 4. **Where the ratio lives:** Aggregation → `eitje_time_registration_aggregation.total_cost_loaded` → `buildLaborSection` → snapshot → **ADR-013 cache**. Insights-only `scaleEitjeLoadedLabor` is **not** SSOT; either delete or make it call the same SSOT helper.
 5. **Open months:** Use last sealed rolling ratio / `cost_per_hour` from members until next Finance seal; then recalibrate and rewrite history in band (forecast loop later).
 6. **ADR-014 / BE inputs** must consume this employer-loaded labor, not wage.
 
 **Consequences:** Rebuild labor aggregation + snapshots after load-path fix. Update `ARCHITECTURE.md` business rule beyond “nul-uren ×1.56 only.” Members `cost_per_hour` (ADR-001) remains FT storage; missing/wrong cph is an integrity alert, not silent wage display.
+
+**Amendment (2026-11-30) — PT payroll fee:** Nul-uren / PT `cost_per_hour` = `hourly_rate × 1.05` (5% payroll company fee). Legacy ×1.56 was wrong for payrolled flex (FT-only employer load). Re-resolve PT members + Eitje nul-uren override; rebuild labor snapshots when convenient for Finance band.
 
 **Related:** ADR-001, ADR-004, ADR-009, ADR-013, ADR-014, ADR-019, ADR-021, ADR-022
 
@@ -666,6 +678,55 @@ API endpoint (`bundle.get.ts`) intelligently serves from the appropriate cache l
 4. **ADR-020 labor load:** Snapshot `buildLaborSection` scales `loaded_cost` by Finance÷ops sealed ratios (2026 venue table in `accountingPnlLaborMultiplier`). Rebuild labor snapshots required after deploy.
 
 **Related:** ADR-004, ADR-013, ADR-014, ADR-019, ADR-020, ADR-021
+
+---
+
+## ADR-023 — Daily Briefing is presentation; Daily Ops remains metric SSOT
+
+**Status:** Accepted (2026-11-06)
+
+**Context:** Daily Briefing (`/daily-briefing`) is a manager first-glance surface (Yesterday · This week · Forecast next week, plus optional Today). It currently ships with a sealed `staffBriefingSnapshot.json` scaffold. Without an ADR, agents could invent a second formula tree or a live Bork/Eitje GET path “for the briefing.”
+
+**Decision:**
+
+1. **Presentation context:** Briefing owns UX (Summary vs Results/Forecast detail, Win/Okay/Fail chrome, first-glance periods). It does **not** own a second definition of revenue, labor €, or productivity.
+2. **Metric SSOT:** All Briefing €/h, labor %, and revenue compares must reconcile to Daily Ops data plane (ADR-004 snapshots → ADR-013 read/period cache; open register day = ADR-010 live exception). Employer labor = ADR-020. No invent-on-GET week/year metrics.
+3. **Scaffold:** The committed snapshot JSON is a **delivery scaffold** until Briefing GETs read cache/bundle (and Forecast plan hours from the same labor plan source as ops). Replacing the scaffold must not change glossary formulas.
+4. **Today slice:** Briefing Today may reuse Daily Ops KPI tiles, venue cards, and hourly ordered-vs-paid bars — **not** the PnL strip and **not** Break-even (Finance lag). Reads follow the same GET rules as Daily Ops for that business day.
+5. **Forecast:** Expected revenue main baseline = 4w weekday average; plan “in parameters” requires planned productivity ≥ Win threshold (default €75/h) and labor bands shared with Results.
+6. **Roster CTA:** Alerts may deep-link or button to **improve Eitje roster**; Briefing does not edit the roster.
+
+**Consequences:** New Briefing APIs/profiles must name write path + cache profile + GET=cache (or dated transitional scaffold with supersede). `Related` on metric work must keep **004 + 013**. Update `@adr-ref: ADR-023` on Briefing entry files when wiring live reads.
+
+**Related:** ADR-004, ADR-010, ADR-013, ADR-020, ADR-021
+
+**Amendment (2026-11-07) — Labor Total = 100% registered; Afwas 50/50:**
+
+1. **Labor € Total / Labor % Total** on Briefing glance + scorecards = **all** registered employer labor for the period (Kitchen + Service + Afwas + Management + Algemeen + Ziek + Verlof + other). No floor-only “total.”
+2. **Afwas** is production and attributes **50/50** into Kitchen and Service lines (hours and €). It still counts once in Total.
+3. **Productivity Total** uses production hours only (Kitchen + Service + Afwas) — not management/ziek/verlof — so €/h is not diluted by non-floor registration.
+4. **Drawer** explains per-team € and % of Total (production vs non-production). Scaffold JSON may synthesize non-floor buckets until live Eitje/snapshot labor (ADR-020) replaces them.
+
+---
+
+## ADR-024 — Briefing Personnel Schedule: transitional warm planning GET
+
+**Status:** Accepted (2026-11-08)
+
+**Context:** Daily Briefing **Personnel → Schedule** needs Eitje **planning** shifts (planned roster). Planned hours live in warm `eitje_planning_registration_aggregation` (from `planning_shifts`). Labor snapshots / period-cache `staff.workers` are **worked** time-registration only — `buildLaborSection` does not seal planning. Sealing planning into snapshot→ADR-013 cache needs new writers (explicitly out of Personnel v1). Hours/Staff can follow ADR-004/013; Schedule cannot without writers or a named exception.
+
+**Decision:**
+
+1. **Workforce** is a Daily Briefing product area (`/daily-briefing/workforce` — single page; legacy `/personnel/*` redirects). Not Daily Ops Staff chrome. Presentation under ADR-023; metric/hours truth still Daily Ops data plane.
+2. **Schedule v1 GET** may read warm `eitje_planning_registration_aggregation` via a dedicated Briefing Personnel API (same class as existing `hours-aggregated` planning reads). Miss → empty list + gap/ops note — no raw `planning_shifts` scrape on GET, no fake rows.
+3. **Actual hours on Workforce** = sealed period-cache / labor snapshot workers; **Today** may use the existing open-register-day exception (ADR-010). No raw Eitje invent-on-GET.
+4. **Member detail** = shared `StaffMemberProfilePanel` push-aside on the same Workforce page (no separate Staff/Hours routes).
+5. **Supersede target:** When planning is sealed into snapshot → period/read-cache (named profile + write path), Workforce planned GET must move to cache-only and this transitional warm read is revoked. Until then agents must **not** “fix” it by adding snapshot writers unless product explicitly opens that scope.
+6. **Out of v1:** Roster edit, week/month Workforce periods, new snapshot/cache writers.
+
+**Consequences:** Schedule is an explicit ADR-013 exception with a supersede deadline tied to planning-in-cache work. Hours/Staff stay on ADR-004/013 (+ ADR-010 today). `@adr-ref: ADR-024` on Personnel Schedule API/UI entry files.
+
+**Related:** ADR-004, ADR-006, ADR-010, ADR-013, ADR-023
 
 ---
 

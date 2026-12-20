@@ -33,8 +33,8 @@
         </div>
 
         <!-- Selected files -->
-        <div v-if="selectedFiles.length" class="rounded-lg bg-blue-50 border border-blue-200 p-4">
-          <div class="flex items-center justify-between mb-3">
+        <div v-if="selectedFiles.length" class="rounded-lg bg-blue-50 border border-blue-200 p-4 space-y-4">
+          <div class="flex items-center justify-between">
             <span class="text-sm font-medium text-gray-900">
               {{ selectedFiles.length }} file(s) ready to upload
             </span>
@@ -55,29 +55,30 @@
               </div>
               <UButton
                 size="xs"
-                color="red"
+                color="error"
                 variant="ghost"
                 icon="i-lucide-x"
                 @click="removeFile(i)"
               />
             </div>
           </div>
+          <div class="flex flex-wrap items-center gap-3 pt-1 border-t border-blue-200">
+            <UButton
+              :loading="importLoading"
+              :disabled="selectedFiles.length === 0 || importLoading"
+              icon="i-lucide-upload"
+              @click="submitImport"
+            >
+              {{ importLoading ? 'Uploading & processing…' : 'Upload & Import' }}
+            </UButton>
+            <p v-if="importLoading" class="text-xs text-blue-800">
+              Processing {{ selectedFiles.length }} file(s) — this can take a minute for PDFs.
+            </p>
+            <span v-else-if="importResult" class="text-xs text-gray-500">
+              Last upload: {{ formatTime(lastUploadTime) }}
+            </span>
+          </div>
         </div>
-
-        <!-- Import button & results -->
-        <form @submit.prevent="submitImport" class="flex flex-wrap items-end gap-3">
-          <UButton
-            type="submit"
-            :loading="importLoading"
-            :disabled="selectedFiles.length === 0"
-            icon="i-lucide-upload"
-          >
-            {{ importLoading ? 'Uploading...' : 'Upload & Import' }}
-          </UButton>
-          <span v-if="!importLoading && importResult" class="text-xs text-gray-500">
-            Last upload: {{ formatTime(lastUploadTime) }}
-          </span>
-        </form>
 
         <!-- Results -->
         <transition name="fade">

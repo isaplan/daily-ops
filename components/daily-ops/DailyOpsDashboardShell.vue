@@ -64,7 +64,10 @@
         <div v-if="isStaffAnalyticsRoute" class="pointer-events-auto w-fit max-w-full min-w-0 self-end">
           <StaffAnalyticsNav />
         </div>
-        <div v-else-if="isInsightsRoute" class="pointer-events-auto w-fit max-w-full min-w-0 self-end">
+        <div
+          v-else-if="isInsightsRoute && !isInsightsPersonnelTab"
+          class="pointer-events-auto w-fit max-w-full min-w-0 self-end"
+        >
           <InsightsAnalyticsNav />
         </div>
         <div v-else-if="isRevenueRoute && revenueNavV2" class="pointer-events-auto w-fit max-w-full min-w-0 self-end">
@@ -127,8 +130,8 @@
 
 <script setup lang="ts">
 /**
- * @last-modified: 2026-07-16T00:00:00.000Z
- * @last-fix: [2026-07-16] Shrink sticky nav hit-boxes (w-fit) so chart pills remain clickable
+ * @last-modified: 2026-11-24T13:15:00.000Z
+ * @last-fix: [2026-11-24] Hide Insights period nav on Personnel Trends tab
  */
 import type { DailyOpsNavKey } from '~/composables/useDailyOpsDashboardRoute'
 import type { DailyOpsPeriodId } from '~/types/daily-ops-dashboard'
@@ -219,6 +222,9 @@ const isStaffAnalyticsRoute = computed(() =>
   route.path.includes('/daily-ops/staff/totals') || route.path.includes('/daily-ops/staff/plusmin'),
 )
 const isInsightsRoute = computed(() => route.path.includes('/daily-ops/insights'))
+const isInsightsPersonnelTab = computed(() =>
+  isInsightsRoute.value && route.query.tab === 'personnel',
+)
 
 /** Location filter (All / VKB / BEA / LAT) — insights + weekly report. */
 const showLocationShortcuts = computed(() => isInsightsRoute.value || isWeeklyReportRoute.value)
