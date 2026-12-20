@@ -1,3 +1,4 @@
+import { activeVenues } from '~/utils/venues'
 import type { DailyOpsRevenuePeriodId } from '~/types/daily-ops-revenue'
 import { REVENUE_ANALYTICS_PERIOD_IDS } from '~/types/daily-ops-revenue'
 import { periodLabelNl } from '~/utils/dailyOpsRevenuePeriod'
@@ -10,8 +11,7 @@ export type RevenueLocationOption = {
 
 export const REVENUE_LOCATIONS: RevenueLocationOption[] = [
   { id: null, label: 'Alle zaken', abbrev: 'All' },
-  { id: '69d6cfa63d2adf93b79d1ae7', label: 'Van Kinsbergen', abbrev: 'VKB' },
-  { id: '69d6cfa63d2adf93b79d1ae6', label: 'Bar Bea', abbrev: 'BEA' },
+  ...activeVenues().map((v) => ({ id: v.locationId, label: v.name, abbrev: v.short })),
 ]
 
 export type RevenueSpaceOption = { id: string; label: string }

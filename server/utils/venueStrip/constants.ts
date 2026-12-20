@@ -7,7 +7,30 @@
  * @adr-ref: ADR-004
  */
 
-export const VENUE_STRIP_LOCATIONS = [
-  { locationId: '69d6cfa63d2adf93b79d1ae7', locationName: 'Van Kinsbergen' },
-  { locationId: '69d6cfa63d2adf93b79d1ae6', locationName: 'Bar Bea' },
-] as const
+import { activeVenues } from '~/utils/venues'
+
+type VenueStripLocation = { locationId: string; locationName: string }
+
+const currentVenueStrip = (): VenueStripLocation[] =>
+  activeVenues().map((v) => ({ locationId: v.locationId, locationName: v.name }))
+
+/**
+ * Active venues (registry: utils/venues.ts). Re-evaluated on every access, so a venue that is
+ * switched off by date (e.g. sold on 1 Jan) drops out without a server restart.
+ */
+export const VENUE_STRIP_LOCATIONS: ReadonlyArray<VenueStripLocation> = new Proxy([] as VenueStripLocation[], {
+  get (_target, prop) {
+    const live = currentVenueStrip()
+    const value = Reflect.get(live, prop, live)
+    return typeof value === 'function' ? value.bind(live) : value
+  },
+  has (_target, prop) {
+    return Reflect.has(currentVenueStrip(), prop)
+  },
+  ownKeys () {
+    return Reflect.ownKeys(currentVenueStrip())
+  },
+  getOwnPropertyDescriptor (_target, prop) {
+    return Reflect.getOwnPropertyDescriptor(currentVenueStrip(), prop)
+  },
+})

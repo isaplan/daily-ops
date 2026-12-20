@@ -10,12 +10,16 @@
  */
 import type { Db } from 'mongodb'
 import { amsterdamOpenRegisterBusinessDateYmd } from '~/utils/dailyOpsBusinessDate'
+import { activeVenues } from '~/utils/venues'
 
 /** Sealed snapshot locationIds — Lamour excluded. */
-export const PEAK_DAY_LOCATIONS = [
-  { locationId: '69d6cfa63d2adf93b79d1ae6', venueId: 'Bea' as const, label: 'Bar Bea' },
-  { locationId: '69d6cfa63d2adf93b79d1ae7', venueId: 'VKB' as const, label: 'Van Kinsbergen' },
-] as const
+export const PEAK_DAY_LOCATIONS = activeVenues()
+  .filter((v) => v.short === 'VKB' || v.short === 'BEA')
+  .map((v) => ({
+    locationId: v.locationId,
+    venueId: (v.short === 'VKB' ? 'VKB' : 'Bea') as 'VKB' | 'Bea',
+    label: v.name,
+  }))
 
 export type PeakDayVenueId = 'All' | 'VKB' | 'Bea'
 
