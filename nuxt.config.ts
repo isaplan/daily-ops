@@ -99,9 +99,14 @@ export default defineNuxtConfig({
       name: 'DO Teams',
       short_name: 'DO Teams',
       description: 'Daily Operations Management - Restaurant & Bar Operations Hub',
-      theme_color: '#4a148c',
+      theme_color: '#3b1c91',
       background_color: '#ffffff',
       categories: ['productivity', 'business'],
+      icons: [
+        { src: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/icons/icon-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
     },
     workbox: {
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff,woff2}'],

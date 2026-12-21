@@ -15,7 +15,7 @@ useHead({
   viewport: 'width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5',
   link: [
     { rel: 'manifest', href: '/manifest.json' },
-    { rel: 'apple-touch-icon', href: '/logo.svg' },
+    { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
     { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' },
     { rel: 'icon', type: 'image/png', href: '/icons/icon-192x192.png' },
   ],
