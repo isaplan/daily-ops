@@ -305,7 +305,7 @@
 import D3GroupedBarChart from '~/components/charts/D3GroupedBarChart.vue'
 import type { GroupedBarReferenceLine, GroupedBarSeries } from '~/components/charts/D3GroupedBarChart.vue'
 import D3StackedBarChart from '~/components/charts/D3StackedBarChart.vue'
-import snapshot from '~/utils/staffBriefing/staffBriefingSnapshot.json'
+const snapshot = await useBriefingSnapshot()
 import {
   staffBriefingEur,
   staffBriefingHrs,

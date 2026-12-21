@@ -173,7 +173,7 @@
  * @exports-to:
  * ✓ pages/daily-briefing/index.vue
  */
-import snapshot from '~/utils/staffBriefing/staffBriefingSnapshot.json'
+const snapshot = await useBriefingSnapshot()
 import {
   staffBriefingDayLabel,
   staffBriefingEur,

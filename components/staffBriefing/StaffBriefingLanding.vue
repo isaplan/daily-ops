@@ -276,7 +276,7 @@
  * ✓ pages/daily-briefing/index.vue
  * ✓ layouts/briefing.vue
  */
-import snapshot from '~/utils/staffBriefing/staffBriefingSnapshot.json'
+const snapshot = await useBriefingSnapshot()
 import {
   staffBriefingEur,
   staffBriefingHrs,

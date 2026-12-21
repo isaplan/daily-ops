@@ -75,7 +75,7 @@
  * ✓ components/staffBriefing/StaffBriefingSummary.vue
  * ✓ components/staffBriefing/StaffBriefingForecastSummary.vue
  */
-import snapshot from '~/utils/staffBriefing/staffBriefingSnapshot.json'
+const snapshot = await useBriefingSnapshot()
 import { staffBriefingNum } from '~/utils/staffBriefing/format'
 import {
   classifyWeatherWeek,
