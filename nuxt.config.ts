@@ -109,6 +109,8 @@ export default defineNuxtConfig({
       ],
     },
     workbox: {
+      // Static legal pages for Google OAuth verification: never answer them with the app shell.
+      navigateFallbackDenylist: [/^\/(privacy|terms)\.html$/],
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff,woff2}'],
       globIgnores: ['**/node_modules/**/*', '.nuxt/**/*'],
       runtimeCaching: [
