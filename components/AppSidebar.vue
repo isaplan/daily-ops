@@ -662,7 +662,6 @@ const isDailyOpsDashboard = computed(() => {
     '/daily-ops',
     '/daily-ops/revenue',
     '/daily-ops/staff/productivity',
-    '/daily-ops/workload',
     '/daily-ops/products',
     '/daily-ops/insights',
   ]

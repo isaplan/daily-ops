@@ -11,7 +11,6 @@
  *   Prior: [2026-07-22] Keep strip staffCount/laborHours when drilldown overwrites € rows
  * @adr-ref: ADR-004, ADR-013, ADR-014
  * @data-source: snapshot-write-only
- * @write-cache-json: daily_ops_read_cache · dashboard-bundle · periodBreakdown slice
  *
  * @exports-to:
  * ✓ server/utils/dailyOpsSnapshot/fetchDashboardBundle.ts

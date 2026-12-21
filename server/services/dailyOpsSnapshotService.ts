@@ -59,7 +59,6 @@ import {
   writeRevenueBenchmarkForLocation,
 } from '../utils/dailyOpsRevenue/revenueBenchmark'
 import { runPostSealRetention } from '../utils/dailyOpsBlob/runPostSealRetention'
-import { refreshDashboardBundleCache } from '../utils/dailyOpsSnapshot/preGenerateBundleCache'
 import { cascadePeriodRange } from '../utils/dailyOpsPeriodCache/cascadePeriod'
 import { sealDayNodesForDate } from '../utils/dailyOpsPeriodCache/sealDayNode'
 import type { SourcesFingerprint } from '../utils/dailyOpsSnapshot/resolveSources'
@@ -392,7 +391,7 @@ export async function buildDailyOpsSnapshotRange(input: {
   
   // Daily JSON + weekly/monthly/yearly cascade for instant GET paths
   if (locationIds.length > 0) {
-    await refreshDashboardBundleCache(db, input.startDate, input.endDate, [...locationIds, 'all'])
+    await cascadePeriodRange(db, input.startDate, input.endDate)
   }
   
   return { built, errors }

@@ -81,10 +81,7 @@ if (enableNitroScheduled && !disableOpsAutoRetry) {
 
 export default defineNuxtConfig({
   ssr: false,
-  /** Sales-V2 API (`/api/sales-aggregated-v2`) — version suffix (default `_v2`). */
   runtimeConfig: {
-    borkAggVersionSuffix: process.env.BORK_AGG_VERSION_SUFFIX ?? process.env.BORK_AGG_V2_SUFFIX ?? '_v2',
-    borkAggV2Suffix: process.env.BORK_AGG_V2_SUFFIX ?? '',
     /** Default BTW % for “ex BTW” display on day-breakdown (Bork lines are incl. BTW). Override per session in UI. */
     public: {
       borkDisplayExVatPercent: process.env.BORK_DISPLAY_EX_VAT_PERCENT ?? '21',

@@ -18,7 +18,11 @@ import { resolve } from 'node:path'
 import { MongoClient, ObjectId, type Db, type Document } from 'mongodb'
 import { VENUES, type VenueShort } from '../utils/venues'
 
-/** Collections that hold per-venue rows. Mapping/master collections are deliberately absent. */
+/**
+ * Collections that hold per-venue rows. Mapping/master collections are deliberately absent, and so
+ * are daily_ops_period_cache + daily_ops_ratio_snapshots: the period cache is the read model and keeps
+ * a sold venue's sealed history live, so Combined days and year comparisons stay complete.
+ */
 const VENUE_COLLECTIONS = [
   'api_credentials',
   'bork_raw_data',
@@ -40,8 +44,6 @@ const VENUE_COLLECTIONS = [
   'bork_sales_by_worker',
   'bork_sales_by_worker_v2',
   'bork_sales_hours',
-  'daily_ops_period_cache',
-  'daily_ops_ratio_snapshots',
   'daily_ops_read_cache',
   'daily_ops_revenue_benchmark',
   'daily_ops_snapshot',

@@ -1,5 +1,5 @@
 <template>
-  <InboxPageShell :title="title" :title-after="titleAfterLine" :description="description">
+  <DailyOpsInboxPageShell :title="title" :title-after="titleAfterLine" :description="description">
     <UAlert v-if="error" color="error" :title="String(error)" />
 
     <div v-else-if="pending" class="space-y-3">
@@ -149,7 +149,7 @@
         </div>
       </UCard>
     </template>
-  </InboxPageShell>
+  </DailyOpsInboxPageShell>
 </template>
 
 <script setup lang="ts">

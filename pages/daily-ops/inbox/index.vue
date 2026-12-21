@@ -1,5 +1,5 @@
 <template>
-  <InboxPageShell
+  <DailyOpsInboxPageShell
     title="Inbox"
     description="Sync from Gmail, process attachments, and review imported documents."
   >
@@ -199,7 +199,7 @@
       <p v-else class="text-gray-500">No emails yet. Run sync after configuring Gmail credentials.</p>
     </UCard>
     </div>
-  </InboxPageShell>
+  </DailyOpsInboxPageShell>
 </template>
 
 <script setup lang="ts">

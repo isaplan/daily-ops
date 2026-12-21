@@ -398,7 +398,34 @@ export async function buildDayNode (
   return { node }
 }
 
-/** Sum three venue day nodes into locationId=all. */
+/** Sum hourly rows (business_hour 0..23) across nodes; used by Combined days and rollups. */
+export function mergeHourRows (nodes: DailyOpsPeriodNode[]): DailyOpsPeriodNode['revenue']['byHour'] {
+  const m = new Map<number, { exVat: number; qty: number }>()
+  for (const n of nodes) {
+    for (const h of n.revenue.byHour ?? []) {
+      const prev = m.get(h.hour) ?? { exVat: 0, qty: 0 }
+      prev.exVat += h.exVat
+      prev.qty += h.qty
+      m.set(h.hour, prev)
+    }
+  }
+  return [...m.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([hour, v]) => ({ hour, exVat: round2(v.exVat), qty: v.qty }))
+}
+
+/** Sum active tables per hour across venue day nodes (same calendar day only). */
+function mergeTablesByHour (nodes: DailyOpsPeriodNode[]): NonNullable<DailyOpsPeriodNode['revenue']['tablesByHour']> {
+  const m = new Map<number, number>()
+  for (const n of nodes) {
+    for (const t of n.revenue.tablesByHour ?? []) {
+      m.set(t.hour, (m.get(t.hour) ?? 0) + t.activeTables)
+    }
+  }
+  return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([hour, activeTables]) => ({ hour, activeTables }))
+}
+
+/** Sum venue day nodes into locationId=all. */
 export function aggregateVenueDayNodes (
   venues: DailyOpsPeriodNode[],
   businessDate: string,
@@ -526,10 +553,10 @@ export function aggregateVenueDayNodes (
         .map((p) => ({ ...p, exVat: round2(p.exVat) }))
         .sort((a, b) => b.exVat - a.exVat)
         .slice(0, 50),
-      byHour: [],
+      byHour: mergeHourRows(venues),
       byWorker: [...workerRevMap.values()],
       byTable: [...tableRevMap.values()],
-      tablesByHour: [],
+      tablesByHour: mergeTablesByHour(venues),
       leadSource: first?.revenue.leadSource ?? 'none',
     },
     labor: {

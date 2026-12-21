@@ -18,7 +18,6 @@ import { documentParserService } from './documentParserService'
 import { dataMappingService } from './dataMappingService'
 import { storeRawData, isTestDataType, updateSourceFileName } from './rawDataStorageService'
 import { gmailApiService } from './gmailApiService'
-import { aggregateDailySalesForEmail } from './borkSalesDailyAggregation'
 import {
   mapBasisReportXLSX,
   shouldPersistBasisInboxRow,
@@ -180,15 +179,6 @@ async function handleParsedMapping(
         })),
       })
 
-      // Aggregate daily sales if this is a sales document
-      if (parseResult.documentType === 'sales') {
-        try {
-          const emailOid = new ObjectId(emailId)
-          await aggregateDailySalesForEmail(emailOid)
-        } catch (error) {
-          console.error('[inboxProcessService] Failed to aggregate daily sales:', error)
-        }
-      }
     }
   }
 }

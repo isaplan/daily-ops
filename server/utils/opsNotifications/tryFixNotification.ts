@@ -20,7 +20,7 @@ import { buildDailyOpsSnapshot } from '../../services/dailyOpsSnapshotService'
 import { rebuildBorkSalesAggregationV2 } from '../../services/borkRebuildAggregationV2Service'
 import { runIntegrationCronJob } from '../../services/integrationCronRunner'
 import { syncBorkSingleLocation } from '../../services/borkSyncService'
-import { resolveV2RebuildCollectionSuffix } from '../borkV2RebuildSuffix'
+import { resolveV2RebuildCollectionSuffix } from '../borkAggVersionSuffix'
 import { runOpsNotificationScan } from './runOpsNotificationScan'
 import {
   recordIntegrationLocationRetryOutcome,
@@ -29,7 +29,7 @@ import { patchIntegrationCronLocationsHealed } from './integrationSyncDataCovera
 import { INTEGRATION_SYNC_ALERT_BUSINESS_DATE } from './detectors/integrationSyncFailures'
 import type { OpsNotificationKind, OpsNotificationStatus } from '~/types/ops-notifications'
 import { retryProcessEmailAttachments } from '../../services/inboxProcessService'
-import { refreshDashboardBundleCache } from '../dailyOpsSnapshot/preGenerateBundleCache'
+import { cascadePeriodRange } from '../dailyOpsPeriodCache/cascadePeriod'
 import {
   materializeHistoricalPipelineSnapshots,
   materializeSnapshotGaps,
@@ -88,7 +88,7 @@ async function rebuildSnapshotWithCache(
     return { ok: false, detail: result.errors.map((e) => e.error).join('; ') }
   }
   const locIds = locationId === 'all' ? VENUE_LOCATION_IDS : [locationId, 'all']
-  await refreshDashboardBundleCache(db, businessDate, businessDate, locIds)
+  await cascadePeriodRange(db, businessDate, businessDate)
   return { ok: true, detail: 'Snapshot + read-cache rebuilt' }
 }
 
@@ -155,7 +155,7 @@ async function healIntegrationSyncFailure(
   void (async () => {
     try {
       await materializeSnapshotGaps(db, { startDate, endDate: openRegister })
-      await refreshDashboardBundleCache(db, startDate, openRegister, VENUE_LOCATION_IDS)
+      await cascadePeriodRange(db, startDate, openRegister)
     } catch {
       // Best-effort — sync success already clears integration alert on rescan
     }

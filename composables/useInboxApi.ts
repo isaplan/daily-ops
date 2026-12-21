@@ -11,16 +11,6 @@
 
 import type { InboxEmailFilters, InboxListResponse } from '~/types/inbox'
 
-export type TestDataType =
-  | 'sales'
-  | 'product_mix'
-  | 'food_beverage'
-  | 'basis_report'
-  | 'product_sales_per_hour'
-  | 'hours'
-  | 'contracts'
-  | 'finance'
-  | 'bi'
 
 export type InboxImportTableApiResponse = {
   success: boolean
@@ -143,12 +133,6 @@ export function useInboxApi() {
     }>('/api/inbox/watch')
   }
 
-  /** Legacy — prefer $fetch on /api/inbox/eitje/*, /api/inbox/bork/*, /api/inbox/power-bi/reports */
-  const fetchTestData = async (type: TestDataType, page = 1, limit = 50, view?: 'attachment' | 'mapped') => {
-    const query: Record<string, string> = { page: String(page), limit: String(limit) }
-    if (view) query.view = view
-    return await $fetch<InboxImportTableApiResponse>(`/api/inbox/test-data/${type}`, { query })
-  }
 
   return {
     listEmails,
@@ -162,6 +146,5 @@ export function useInboxApi() {
     startWatch,
     stopWatch,
     getWatchStatus,
-    fetchTestData,
   }
 }

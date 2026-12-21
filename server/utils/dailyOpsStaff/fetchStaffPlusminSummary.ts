@@ -7,7 +7,6 @@
  *   Prior: [2026-06-25] Plus/min tab API builder
  * @adr-ref: ADR-004, ADR-010, ADR-013
  * @data-source: mixed
- * @read-cache-json: daily_ops_read_cache · profile=staff-plusmin · levels=monthly|yearly
  *
  * @exports-to:
  * ✓ server/api/daily-ops/staff/plusmin-summary.get.ts

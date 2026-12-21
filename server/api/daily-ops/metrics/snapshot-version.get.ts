@@ -8,7 +8,6 @@
  * @last-fix: [2026-07-02] ADR-013 read-cache metadata
  * @adr-ref: ADR-004, ADR-010, ADR-013
  * @data-source: read-cache
- * @read-cache-json: daily_ops_read_cache · profile=dashboard-bundle · levels=daily · Status: reserved
  *
  * @exports-to:
  * ✓ composables/useDailyOpsDashboardMetrics.ts

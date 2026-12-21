@@ -20,8 +20,8 @@ import {
   aggregateVenueDayNodes,
   buildDayNode,
 } from './buildDayNode'
-import { upsertPeriodNode } from './store'
-import { VENUE_STRIP_LOCATIONS } from '../venueStrip/constants'
+import { findPeriodNode, upsertPeriodNode } from './store'
+import { VENUES, activeVenueIds, isVenueActiveOn } from '~/utils/venues'
 
 function applySealStatus (node: DailyOpsPeriodNode): DailyOpsPeriodNode {
   const open = isOpenRegisterBusinessDate(node.businessDateStart)
@@ -55,7 +55,15 @@ export async function sealDayNodesForDate (
   const errors: string[] = []
   const venueNodes: DailyOpsPeriodNode[] = []
 
-  for (const venue of VENUE_STRIP_LOCATIONS) {
+  // Venues trading on this business day are rebuilt from source. A venue that was sold since
+  // (activeUntil < today) keeps its already-sealed node, so Combined history stays complete.
+  const activeToday = new Set(activeVenueIds())
+  for (const venue of VENUES) {
+    if (!isVenueActiveOn(venue, businessDate) || !activeToday.has(venue.locationId)) {
+      const kept = await findPeriodNode(db, { locationId: venue.locationId, level: 'day', periodKey: businessDate })
+      if (kept) venueNodes.push(kept)
+      continue
+    }
     const { node, error } = await buildDayNode(db, {
       businessDate,
       locationId: venue.locationId,

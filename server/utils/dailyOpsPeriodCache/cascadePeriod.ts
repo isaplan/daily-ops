@@ -29,20 +29,23 @@ import {
   monthEndYmd,
 } from '../dailyOpsSnapshot/aggregateDailyBundles'
 import { findPeriodNode, upsertPeriodNode } from './store'
+import { mergeHourRows } from './buildDayNode'
 import { VENUE_STRIP_LOCATIONS } from '../venueStrip/constants'
 
 function round2 (n: number): number {
   return Math.round(n * 100) / 100
 }
 
+/** Rollups keep totals + the summed hourly profile; per-row detail stays on day nodes. */
 function emptyDetailRevenue (
   base: DailyOpsPeriodNode['revenue'],
+  byHour: DailyOpsPeriodNode['revenue']['byHour'] = [],
 ): DailyOpsPeriodNode['revenue'] {
   return {
     ...base,
     byCategory: [],
     byProductTop: [],
-    byHour: [],
+    byHour,
     byWorker: [],
     byTable: [],
     tablesByHour: [],
@@ -131,7 +134,7 @@ function aggregateChildNodes (
       byProductTop: [],
       byHour: [],
       leadSource: first.revenue.leadSource,
-    }),
+    }, mergeHourRows(children)),
     labor: {
       hours: round2(hours),
       wageCost: round2(wageCost),

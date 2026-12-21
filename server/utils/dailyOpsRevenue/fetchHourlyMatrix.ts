@@ -12,10 +12,16 @@
 
 import type { Db } from 'mongodb'
 import type { DailyOpsRevenueHourlyMatrixDto, DailyOpsRevenueQueryContext } from '~/types/daily-ops-revenue'
-import { type HourlyMatrixAccumCell } from './borkRevenueRead'
 import { loadPeriodDayNodesForRange } from '../dailyOpsPeriodCache/loadPeriodDayNodesForRange'
 
 const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0]
+
+type HourlyMatrixAccumCell = {
+  revenue: number
+  itemsCount: number
+  foodRevenue: number
+  drinksRevenue: number
+}
 
 function emptyCell (): HourlyMatrixAccumCell {
   return { revenue: 0, itemsCount: 0, foodRevenue: 0, drinksRevenue: 0 }

@@ -16,7 +16,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { MongoClient } from 'mongodb'
 import { rebuildBorkSalesAggregationV2 } from '../server/services/borkRebuildAggregationV2Service.ts'
-import { resolveV2RebuildCollectionSuffix } from '../server/utils/borkV2RebuildSuffix.ts'
+import { resolveV2RebuildCollectionSuffix } from '../server/utils/borkAggVersionSuffix'
 import { amsterdamOpenRegisterBusinessDateYmd } from '../utils/dailyOpsBusinessDate.ts'
 
 function loadDotEnv() {
